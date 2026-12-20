@@ -20,6 +20,11 @@
 | ![Flow](docs/shot-flow-light.png) | ![Settings](docs/shot-settings.png) |
 | **Byte anatomy** (clickable slices + HEX/SHA-256) | **Memory demo** (self-scans plaintext residue) |
 | ![Byte anatomy](docs/shot-anatomy-light.png) | ![Memory](docs/shot-memory.png) |
+| **Byte anatomy** (clickable slices + HEX/SHA-256) | **Memory demo** (self-scans plaintext residue) |
+| ![Byte anatomy](docs/shot-anatomy-light.png) | ![Memory](docs/shot-memory.png) |
+| **Flow · dark mode** (follows system) | |
+| ![dark](docs/shot-flow-dark.png) | |
+
 
 Server GUI (live request feed + verify chain + blocked cards): ![Server](docs/shot-server.png)
 
