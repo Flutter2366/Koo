@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -181,4 +182,142 @@ void _findPattern(List<MemoryHit> hits, String label, Uint8List pat,
     found++;
     i += pat.length - 1;
   }
+}
+
+/// 可取消、带进度的扫描会话。
+class MemoryScanSession {
+  MemoryScanSession(this.result, this.cancel);
+  final Future<MemoryScanResult> result;
+  final void Function() cancel;
+}
+
+class _ScanRequest {
+  _ScanRequest(this.progress, this.cancel, this.patterns,
+      this.maxScanBytes, this.maxRegionBytes, this.budgetMs);
+  final SendPort progress;
+  final SendPort cancel;
+  final Map<String, Uint8List> patterns;
+  final int maxScanBytes;
+  final int maxRegionBytes;
+  final int budgetMs;
+}
+
+/// 启动可取消扫描：onProgress(fraction, scannedBytes)，cancel() 提前终止
+/// 并返回已扫描部分的结果（cancelled = true）。
+MemoryScanSession startMemoryScan({
+  required Map<String, List<int>> patterns,
+  int maxScanBytes = 768 << 20,
+  int maxRegionBytes = 64 << 20,
+  int budgetMs = 4000,
+  void Function(double fraction, int scannedBytes)? onProgress,
+}) {
+  final toMain = ReceivePort();
+  final toIso = ReceivePort();
+  final completer = Completer<MemoryScanResult>();
+  final cancelPort = toIso.sendPort;
+
+  toMain.listen((msg) {
+    if (msg is MemoryScanResult) {
+      toIso.close();
+      toMain.close();
+      if (!completer.isCompleted) completer.complete(msg);
+    } else if (msg is List && msg.length == 2) {
+      onProgress?.call((msg[0] as num).toDouble(), msg[1] as int);
+    }
+  });
+
+  Isolate.spawn(
+      _scanEntry,
+      _ScanRequest(
+          toMain.sendPort,
+          toIso.sendPort,
+          {
+            for (final e in patterns.entries)
+              if (e.value.isNotEmpty) e.key: Uint8List.fromList(e.value),
+          },
+          maxScanBytes,
+          maxRegionBytes,
+          budgetMs));
+
+  return MemoryScanSession(
+    completer.future,
+    () => cancelPort.send(null),
+  );
+}
+
+Future<MemoryScanResult> _scanEntry(_ScanRequest req) async {
+  final sw = Stopwatch()..start();
+  var cancelled = false;
+  final cancelRp = ReceivePort();
+  req.cancel.send(cancelRp.sendPort);
+  cancelRp.listen((_) => cancelled = true);
+  final hits = <MemoryHit>[];
+  final pats = <String, Uint8List>{
+    for (final e in req.patterns.entries)
+      if (e.value.isNotEmpty) e.key: e.value,
+  };
+  var addr = 0x10000;
+  var scanned = 0;
+  var regions = 0;
+  var skipped = 0;
+  const mbiSize = 48;
+
+  final mbi = calloc<_MBI>();
+  final readPtr = calloc<IntPtr>();
+  try {
+    while (addr < 0x7FFFFFFEFFFF && scanned < req.maxScanBytes) {
+      if (cancelled) break;
+      final r = _virtualQueryEx(-1, addr, mbi, mbiSize);
+      if (r == 0) break;
+      final m = mbi.ref;
+      final size = m.regionSize;
+      if (size <= 0) break;
+      final commit = m.state == _memCommit;
+      final priv = m.type == _memPrivate;
+      final readable = m.protect == _pageReadwrite ||
+          m.protect == _pageExecuteReadwrite;
+      final base = m.baseAddress;
+      if (commit && priv && readable && size <= req.maxRegionBytes) {
+        final buf = calloc<Uint8>(size);
+        try {
+          if (_readProcessMemory(-1, base, buf, size, readPtr) != 0) {
+            final read = readPtr.value;
+            if (read > 0) {
+              regions++;
+              scanned += read;
+              final data = Uint8List.fromList(buf.asTypedList(read));
+              for (final e in pats.entries) {
+                _findPattern(hits, e.key, e.value, data, base);
+              }
+            }
+          } else {
+            skipped++;
+          }
+        } finally {
+          calloc.free(buf);
+        }
+        // 泵一下事件循环，让取消消息有机会被处理
+        await Future<void>.delayed(Duration.zero);
+      } else if (commit && priv && readable) {
+        skipped++;
+      }
+      addr = base + size;
+      if (sw.elapsedMilliseconds > req.budgetMs) break;
+    }
+    req.progress.send(<dynamic>[scanned / req.maxScanBytes, scanned]);
+    req.progress.send(MemoryScanResult(
+      hits: hits,
+      scannedBytes: scanned,
+      regions: regions,
+      skippedRegions: skipped,
+      elapsedMs: sw.elapsedMilliseconds,
+      labels: pats.keys.toList(),
+    ));
+  } finally {
+    calloc.free(mbi);
+    calloc.free(readPtr);
+  }
+  return MemoryScanResult(
+      hits: [], scannedBytes: 0, regions: 0, skippedRegions: 0,
+      elapsedMs: 0, labels: const []);
 }
