@@ -11,7 +11,7 @@
 
 ## 界面速览
 
-| 亮色 · 流程链路 | 深色 · 跟随系统 |
+| 亮色 · 流程链路 | 深色 · 流程链路 |
 |---|---|
 | <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 

@@ -14,7 +14,7 @@
 
 ## Screenshots
 
-| Light · Flow | Dark · follows system |
+| Light · Flow | Dark · Flow |
 |---|---|
 | <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 
