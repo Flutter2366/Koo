@@ -72,7 +72,7 @@ sequenceDiagram
 
 ### 架构与工程细节
 - **服务端/客户端彻底拆分**：mock server 是独立 Dart 进程（`tool/koo_server.dart`，带毫秒级请求日志），客户端纯客户端；加密通信跨进程，判定链经响应头回传渲染
-- **零卡顿**：全链路加密（ECDSA/X25519/SealedBox 均为纯 Dart 大数运算）在**后台 Isolate** 执行，UI 线程零阻塞
+- **零卡顿**：重密码学运算（crypto_core C 核心，原生不可用回退纯 Dart）在**后台 Isolate** 执行，UI 线程零阻塞
 - **字体**：正文微软雅黑（Latin/中文同字族，粗细一致），Consolas 仅用于数据/十六进制区
 - **依赖最新**：material_ui 1.14 / pointycastle 4.0 / ffi 2.2（Dependabot 每周盯新）
 

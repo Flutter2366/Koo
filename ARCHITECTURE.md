@@ -19,7 +19,7 @@
 ├─────────────────────────────────────────────────────────────┤
 │  后台 Isolate：全链路编排（loop_runner.dart）                 │
 │  register → DPoP 签名 → profile.fetch → 解封 → 解 Rayid      │
-│  （ECDSA/X25519/SealedBox 纯 Dart 大数运算，UI 线程零阻塞）   │
+│  （crypto_core C 核心 / Dart 回退，UI 线程零阻塞）           │
 ├─────────────────────────────────────────────────────────────┤
 │  算法层（lib/core/，无 IO 无 UI 依赖，纯可测）                │
 │  ES256 / DPoP JWT / X25519 + XSalsa20-Poly / SealedBox       │
