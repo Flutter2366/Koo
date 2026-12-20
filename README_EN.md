@@ -16,7 +16,7 @@
 
 | Light · Flow | Dark · follows system |
 |---|---|
-| ![light](docs/shot-flow-light.png) | ![dark](docs/shot-flow-dark.png) |
+| <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 
 
 ## Highlights

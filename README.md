@@ -13,7 +13,7 @@
 
 | 亮色 · 流程链路 | 深色 · 跟随系统 |
 |---|---|
-| ![亮色](docs/shot-flow-light.png) | ![深色](docs/shot-flow-dark.png) |
+| <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 
 
 ## 特性一览
