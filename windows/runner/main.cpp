@@ -31,7 +31,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     }
   }
   const std::wstring window_title =
-      server_mode ? L"koo ▍服务端 · 模拟后端" : L"koo ▍客户端 · 信封算法工作台";
+      server_mode ? L"Koo 信封算法 · 服务端" : L"Koo 信封算法 · 客户端";
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

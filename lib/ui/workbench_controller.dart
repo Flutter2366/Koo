@@ -145,8 +145,7 @@ class WorkbenchController extends ChangeNotifier {
 
   Process? _spawnedServer;
 
-  /// 真正的一键：探活失败且目标是本机回环时，自动拉起同 exe 的服务端
-  /// 窗口（koo.exe --server --port N），并轮询 health 直到就绪。
+  /// 运行前保障：探活，失败且目标是本机回环时自动拉起服务端进程。
   Future<void> ensureServerAvailable() async {
     await pingServer();
     if (serverOk) return;
@@ -162,6 +161,12 @@ class WorkbenchController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    await startServer();
+  }
+
+  /// 启动服务端窗口（koo.exe --server --port N），轮询 health 直到就绪。
+  /// 供控制条 [启动服务端] 按钮与运行前保障共用。
+  Future<void> startServer() async {
     try {
       final exe = Platform.resolvedExecutable;
       _spawnedServer = await Process.start(exe, <String>[
@@ -172,9 +177,9 @@ class WorkbenchController extends ChangeNotifier {
       log(
         'srv',
         t(
-          '服务端离线 → 自动拉起服务端窗口（--server --port $port）…',
-          '伺服器離線 → 自動拉起伺服器視窗（--server --port $port）…',
-          'server offline → auto-starting local server window (--server --port $port)…',
+          '正在启动服务端窗口（--server --port $port）…',
+          '正在啟動伺服器視窗（--server --port $port）…',
+          'starting local server window (--server --port $port)…',
         ),
       );
       for (var i = 0; i < 24; i++) {
@@ -185,26 +190,15 @@ class WorkbenchController extends ChangeNotifier {
           connectionError = null;
           log(
             'srv',
-            t(
-              '自动拉起的服务端已就绪 $origin',
-              '自動拉起的伺服器已就緒 $origin',
-              'auto-started server ready at $origin',
-            ),
+            t('服务端已就绪 $origin', '伺服器已就緒 $origin', 'server ready at $origin'),
           );
           notifyListeners();
           return;
         } catch (_) {}
       }
-      log(
-        'err',
-        t(
-          '自动拉起的服务端未在预期时间内就绪',
-          '自動拉起的伺服器未在預期時間內就緒',
-          'auto-started server not ready in time',
-        ),
-      );
+      log('err', t('服务端未在预期时间内就绪', '伺服器未在預期時間內就緒', 'server not ready in time'));
     } catch (e) {
-      log('err', t('自动拉起服务端失败：$e', '自動拉起伺服器失敗：$e', 'auto-start failed: $e'));
+      log('err', t('启动服务端失败：$e', '啟動伺服器失敗：$e', 'start server failed: $e'));
     }
     notifyListeners();
   }
