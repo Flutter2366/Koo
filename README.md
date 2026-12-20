@@ -163,7 +163,7 @@ lib/
 │  ├─ mock_server.dart            # 回环模拟服务端（验签判定链 + 请求记录捕获）
 │  └─ payload_template.dart       # 真实载荷结构镜像（全合成）
 └─ ui/
-   ├─ app_shell.dart              # NavigationRail 六视图外壳（客户端模式）
+   ├─ app_shell.dart              # NavigationRail 六视图 + 设置（客户端模式）
    ├─ server_home.dart            # ★ 服务端模式 GUI（--server）：状态/启动客户端/
    │                              #   重置会话池/实时请求流/判定链/拦截卡片
    ├─ flow_view.dart  anatomy_view.dart  server_view.dart
