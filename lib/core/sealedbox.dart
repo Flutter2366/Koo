@@ -26,11 +26,21 @@ Uint8List _boxKey(Uint8List shared) {
   return hsalsa20(shared, zeros);
 }
 
+/// 全零共享密钥 = 对端公钥为低阶点（RFC 7748 §6 / libsodium crypto_scalarmult
+/// 均拒绝）。此时 key 公开可推，必须拒绝而不是封出一个"可伪造"的信封。
+void _rejectZeroShared(Uint8List shared) {
+  for (final b in shared) {
+    if (b != 0) return;
+  }
+  throw SecretBoxError('all-zero shared secret (low-order peer key)');
+}
+
 Uint8List sealedBoxSeal(Uint8List msg, Uint8List recipientPk) {
   final esk = randomBytes(32);
   final epk = x25519ScalarMultBase(esk);
   final shared = x25519(esk, recipientPk);
   wipe(esk);
+  _rejectZeroShared(shared);
   final key = _boxKey(shared);
   wipe(shared);
   final nonceInput = Uint8List(64);
@@ -46,11 +56,13 @@ Uint8List sealedBoxSeal(Uint8List msg, Uint8List recipientPk) {
 }
 
 Uint8List sealedBoxOpen(Uint8List sealed, Uint8List sk, Uint8List pk) {
-  if (sealed.length < 48 + 1) {
+  // crypto_box_SEALBYTES = 32(epk) + 16(tag)；空明文合法，总长恰为 48
+  if (sealed.length < 48) {
     throw SecretBoxError('sealed box too short');
   }
   final epk = Uint8List.sublistView(sealed, 0, 32);
   final shared = x25519(sk, epk);
+  _rejectZeroShared(shared);
   final key = _boxKey(shared);
   wipe(shared);
   final nonceInput = Uint8List(64);

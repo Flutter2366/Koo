@@ -49,14 +49,36 @@ Es256KeyPair es256Generate() {
   return Es256KeyPair._(pair.privateKey.d!, pair.publicKey.Q!);
 }
 
+/// secp256r1 素数 p 与曲线参数 b（y² = x³ - 3x + b mod p）。
+final BigInt _p256p = BigInt.parse(
+    'ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',
+    radix: 16);
+final BigInt _p256b = BigInt.parse(
+    '5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b',
+    radix: 16);
+
+/// 校验 (x, y) 是否满足 P-256 曲线方程。
+/// pointycastle 的 createPoint 不做该检查，恶意 JWK 可塞入不在曲线上的
+/// 坐标（教育台的「字段级体检」必须真校验而不是照单全收）。
+bool es256PointOnCurve(BigInt x, BigInt y) {
+  final lhs = (y * y) % _p256p;
+  final rhs =
+      (x * x * x - BigInt.from(3) * x + _p256b) % _p256p;
+  return lhs == rhs;
+}
+
 /// 从原始字节重建密钥对（供后台 Isolate 传递身份材料用）。
 Es256KeyPair es256FromBytes({
   required Uint8List d,
   required Uint8List qx,
   required Uint8List qy,
 }) {
-  final point = _domain.curve.createPoint(
-      bigIntFromBytes(qx), bigIntFromBytes(qy));
+  final bx = bigIntFromBytes(qx);
+  final by = bigIntFromBytes(qy);
+  if (!es256PointOnCurve(bx, by)) {
+    throw ArgumentError('公钥坐标不在 P-256 曲线上');
+  }
+  final point = _domain.curve.createPoint(bx, by);
   return Es256KeyPair._(bigIntFromBytes(d), point);
 }
 
@@ -71,6 +93,9 @@ ECPublicKey es256PubFromJwk(Map<String, dynamic> jwk) {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join(),
       radix: 16);
+  if (!es256PointOnCurve(x, y)) {
+    throw FormatException('jwk 坐标不在 P-256 曲线上');
+  }
   return ECPublicKey(_domain.curve.createPoint(x, y), _domain);
 }
 

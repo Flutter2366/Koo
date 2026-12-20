@@ -16,10 +16,17 @@ class CryptoCore {
     if (_available != null) return _available!;
     try {
       final lib = DynamicLibrary.process();
-      lib.lookupFunction<Void Function(Pointer<Uint8>, IntPtr), void Function(
-          Pointer<Uint8>, int)>('koo_wipe');
-      lib.lookupFunction<Pointer<Void> Function(Uint64),
-              Pointer<Void> Function(int)>('koo_secure_alloc');
+      // 探测全部用到的符号：缺一个就整体判不可用，
+      // 避免首次调用其它符号时才抛 LookupException
+      for (final name in <String>[
+        'koo_wipe',
+        'koo_secure_alloc',
+        'koo_secure_free',
+        'koo_random',
+        'koo_sha256',
+      ]) {
+        lib.lookup(name);
+      }
       _available = true;
     } catch (_) {
       _available = false;

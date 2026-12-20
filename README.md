@@ -61,7 +61,7 @@ Koo.exe             :: 再开客户端工作台（或直接在服务端窗口点
 ```bash
 # 依赖：Flutter stable + Windows desktop（VS2022 工具链）
 flutter pub get
-flutter test              # 36 项测试：固定向量 + 闭环 e2e + 攻击场景 全绿
+flutter test              # 43 项测试：固定向量 + 闭环 e2e + 攻击场景 + 回归 全绿
 flutter build windows     # 或 flutter run -d windows（客户端模式）
 ```
 

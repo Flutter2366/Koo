@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// 协议常量集中配置 —— 全脱敏入口。
@@ -55,7 +56,9 @@ class KooProtocolConfig {
   final int iatWindowSeconds;
   final int accessTtlSeconds;
 
-  Uint8List get aadBytes => Uint8List.fromList(aadLabel.codeUnits);
+
+  /// AAD 字节一律走 UTF-8（codeUnits 是 UTF-16，非 ASCII 标签会被静默截断）
+  Uint8List get aadBytes => Uint8List.fromList(utf8.encode(aadLabel));
 
   String routeUrl(String baseOrigin, String route) =>
       '$baseOrigin$apiPrefix/${routes[route]}';

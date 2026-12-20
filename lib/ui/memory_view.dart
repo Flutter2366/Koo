@@ -39,6 +39,12 @@ class _MemoryViewState extends State<MemoryView> {
 
   void _nativeWipeDemo() {
     const len = 32;
+    if (!CryptoCore.available) {
+      setState(() => _nativeVerified = false);
+      widget.controller.log('lab',
+          t('crypto_core 原生符号不可用，跳过 C 覆写演示', 'crypto_core 原生符號不可用，跳過 C 覆寫演示', 'crypto_core symbols unavailable; C wipe demo skipped'));
+      return;
+    }
     final p = CryptoCore.secureAlloc(len);
     if (p == nullptr) {
       setState(() => _nativeVerified = false);
@@ -145,8 +151,7 @@ class _MemoryViewState extends State<MemoryView> {
           t(
             '用 VirtualQueryEx + ReadProcessMemory 扫描自己进程的 COMMIT+PRIVATE 可读写区，搜索下列明文特征，实时呈现命中——诚实展示，不编造 0 命中。',
             '用 VirtualQueryEx + ReadProcessMemory 掃描自己行程的 COMMIT+PRIVATE 可讀寫區，搜尋下列明文特徵，實時呈現命中——誠實展示，不編造 0 命中。',
-            'Scans this process'
-                's committed private readable regions with VirtualQueryEx + ReadProcessMemory for the plaintext patterns below, and reports hits honestly — no faked zero-hits.',
+            'Scans the committed private readable regions of this process with VirtualQueryEx + ReadProcessMemory for the plaintext patterns below, and reports hits honestly — no faked zero-hits.',
           ),
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),

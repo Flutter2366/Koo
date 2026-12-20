@@ -370,31 +370,6 @@ class _AttackLabViewState extends State<AttackLabView> {
         const SizedBox(height: 8),
         AbCompareCard(controller: widget.controller),
         const SizedBox(height: 8),
-        const SizedBox(height: 16),
-        Text(
-          L10n.t(
-            '自由 DPoP 试验台（字段级体检）',
-            '自由 DPoP 試驗台（欄位級體檢）',
-            'Free-form DPoP playground (field-level check)',
-          ),
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        DpopPlaygroundCard(controller: widget.controller),
-        const SizedBox(height: 16),
-        Text(
-          L10n.t(
-            'A/B 信封对比（错批配对演示）',
-            'A/B 信封對比（錯批配對演示）',
-            'A/B envelope compare (wrong-batch demo)',
-          ),
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        AbCompareCard(controller: widget.controller),
-        const SizedBox(height: 8),
       ],
     );
   }

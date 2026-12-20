@@ -21,7 +21,7 @@ class LogView extends StatelessWidget {
             Icon(Icons.terminal, size: 18, color: cs.primary),
             const SizedBox(width: 8),
             Text(
-              '${t('运行日志（', '執行日誌（', 'Logs (')}$logs.length'
+              '${t('运行日志（', '執行日誌（', 'Logs (')}${logs.length}'
               '${t(' 条 · 仅内存）', ' 條 ·僅記憶體）', ' entries · memory only)')}',
               style: Theme.of(context)
                   .textTheme

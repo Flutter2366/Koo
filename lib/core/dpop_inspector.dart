@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:pointycastle/export.dart';
+
 import 'b64url.dart';
 import 'es256.dart';
 
@@ -46,8 +48,13 @@ DpopInspection inspectDpopJwt(String jwt, {int iatTolerance = 30}) {
       );
       final jwk = header['jwk'] as Map<String, dynamic>?;
       checks.add(DpopCheck('jwk', jwk != null, jwk?.keys.join(', ') ?? ''));
-      var pub = jwk == null ? null : es256PubFromJwk(jwk);
-      checks.add(DpopCheck('jwk curve', pub != null, 'P-256 point on curve'));
+      // 单独捕获解析失败（含不在曲线上的坐标），让后续检查继续
+      ECPublicKey? pub;
+      try {
+        pub = jwk == null ? null : es256PubFromJwk(jwk);
+      } catch (_) {}
+      checks.add(DpopCheck('jwk curve', pub != null,
+          pub != null ? 'P-256 point on curve' : '坐标无法解析/不在曲线上'));
       final sig = b64uDecode(parts[2]);
       checks.add(
         DpopCheck('sig length', sig.length == 64, '${sig.length}B (raw r||s)'),

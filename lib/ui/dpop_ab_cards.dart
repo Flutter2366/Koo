@@ -25,7 +25,19 @@ class _DpopPlaygroundCardState extends State<DpopPlaygroundCard> {
   String? _serverVerdict;
 
   @override
+  void initState() {
+    super.initState();
+    // 粘贴/输入后立即重建，否则「体检/重签」按钮的禁用态不会刷新
+    _jwtCtrl.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _jwtCtrl.removeListener(_onTextChanged);
     _jwtCtrl.dispose();
     super.dispose();
   }
@@ -61,9 +73,20 @@ class _DpopPlaygroundCardState extends State<DpopPlaygroundCard> {
     final jwt = _reSigned ?? _jwtCtrl.text;
     final token = c.lastReport?.token ?? '';
     final client = KooClient(config: c.config, origin: c.origin);
-    final res = await client.sendProfile(token: token, jwt: jwt);
-    if (!mounted) return;
-    setState(() => _serverVerdict = 'HTTP ${res.status} · ${res.body}');
+    try {
+      final res = await client.sendProfile(token: token, jwt: jwt);
+      if (!mounted) return;
+      setState(() => _serverVerdict = 'HTTP ${res.status} · ${res.body}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _serverVerdict = L10n.t(
+            '发送失败：服务端不可达（$e）',
+            '傳送失敗：伺服器不可達（$e）',
+            'send failed: server unreachable ($e)',
+          ));
+    } finally {
+      client.close();
+    }
   }
 
   @override

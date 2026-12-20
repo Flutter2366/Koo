@@ -67,6 +67,7 @@ class MemoryScanResult {
     required this.skippedRegions,
     required this.elapsedMs,
     required this.labels,
+    this.cancelled = false,
   });
   final List<MemoryHit> hits;
   final int scannedBytes;
@@ -74,6 +75,9 @@ class MemoryScanResult {
   final int skippedRegions;
   final int elapsedMs;
   final List<String> labels;
+
+  /// true = 用户取消提前终止（预算耗尽/扫完为 false）
+  final bool cancelled;
 }
 
 /// 后台 Isolate 扫描自身进程内存。
@@ -214,8 +218,12 @@ MemoryScanSession startMemoryScan({
   final toMain = ReceivePort();
   final toIso = ReceivePort();
   final completer = Completer<MemoryScanResult>();
-  final cancelPort = toIso.sendPort;
+  // worker 会把自己的取消口 SendPort 发到 toIso；先握手再可取消
+  SendPort? isoCancel;
 
+  toIso.listen((msg) {
+    if (msg is SendPort) isoCancel = msg;
+  });
   toMain.listen((msg) {
     if (msg is MemoryScanResult) {
       toIso.close();
@@ -223,10 +231,15 @@ MemoryScanSession startMemoryScan({
       if (!completer.isCompleted) completer.complete(msg);
     } else if (msg is List && msg.length == 2) {
       onProgress?.call((msg[0] as num).toDouble(), msg[1] as int);
+    } else if (msg is _ScanError) {
+      // worker 内部异常：向上传播，避免 UI 永远停在「扫描中」
+      toIso.close();
+      toMain.close();
+      if (!completer.isCompleted) completer.completeError(msg.error);
     }
   });
 
-  Isolate.spawn(
+  unawaited(Isolate.spawn(
       _scanEntry,
       _ScanRequest(
           toMain.sendPort,
@@ -237,12 +250,26 @@ MemoryScanSession startMemoryScan({
           },
           maxScanBytes,
           maxRegionBytes,
-          budgetMs));
+          budgetMs)).then<void>((_) {}, onError: (Object _) {
+    if (!completer.isCompleted) {
+      completer.completeError(const _ScanError('扫描 isolate 启动失败'));
+    }
+  }));
 
   return MemoryScanSession(
     completer.future,
-    () => cancelPort.send(null),
+    // 握手完成前取消 = no-op（扫描尚未真正开始）
+    () => isoCancel?.send(null),
   );
+}
+
+/// worker → main 的异常封装（SendPort 传对象需可跨 isolate）。
+class _ScanError implements Exception {
+  const _ScanError(this.error);
+  final Object error;
+
+  @override
+  String toString() => 'scan error: $error';
 }
 
 Future<MemoryScanResult> _scanEntry(_ScanRequest req) async {
@@ -312,8 +339,14 @@ Future<MemoryScanResult> _scanEntry(_ScanRequest req) async {
       skippedRegions: skipped,
       elapsedMs: sw.elapsedMilliseconds,
       labels: pats.keys.toList(),
+      cancelled: cancelled,
     ));
+  } on Object catch (e) {
+    // 异常必须上报主 isolate，否则 completer 永不完成
+    req.progress.send(_ScanError(e));
   } finally {
+    // 关掉取消口，isolate 才能真正退出（否则每个扫描泄漏一个活 isolate）
+    cancelRp.close();
     calloc.free(mbi);
     calloc.free(readPtr);
   }

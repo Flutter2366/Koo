@@ -37,21 +37,32 @@ class _ServerHomeState extends State<ServerHome> {
   }
 
   Future<void> _bind() async {
-    // 首选命令行 --port（客户端自拉起时指定），否则 5577，再回退随机端口
+    // 首选命令行 --port（客户端自拉起时指定），否则 5577
     var preferred = 5577;
+    var explicitPort = false;
     final args = parseProcessArgs();
     for (var i = 0; i < args.length; i++) {
       if (args[i] == '--port' && i + 1 < args.length) {
-        preferred = int.tryParse(args[i + 1]) ?? preferred;
+        final v = int.tryParse(args[i + 1]);
+        if (v != null) {
+          preferred = v;
+          explicitPort = true;
+        }
       }
     }
     try {
       _port = await _server.start(port: preferred);
     } catch (_) {
-      try {
-        _port = await _server.start();
-      } catch (e) {
-        _bindError = e.toString();
+      // 显式 --port 是客户端自拉起的契约：换端口会让客户端探活打到
+      // 别的进程上；此时必须报错而不是静默换随机端口
+      if (explicitPort) {
+        _bindError = '指定端口 $preferred 被占用，无法启动（客户端将探活失败）';
+      } else {
+        try {
+          _port = await _server.start();
+        } catch (e) {
+          _bindError = e.toString();
+        }
       }
     }
     if (mounted) {
@@ -349,7 +360,7 @@ class _ServerHomeState extends State<ServerHome> {
                 k: 'authorization',
                 v: auth.isEmpty
                     ? '（缺失 —— 疑似仅盗用 Token）'
-                    : auth.replaceFirst('DPoP ', 'DPoP ')),
+                    : auth),
             KvRow(k: 'dpop (JWT)', v: jwt.isEmpty ? t('（缺失）', '（缺失）', '(missing)') : jwt),
             if (r.body.isNotEmpty)
               KvRow(

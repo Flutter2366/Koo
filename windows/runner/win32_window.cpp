@@ -133,6 +133,7 @@ bool Win32Window::Create(const std::wstring& title,
   HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
+  scale_factor_ = scale_factor;
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
@@ -188,10 +189,11 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_GETMINMAXINFO: {
-      // 多分辨率适配：限制最小窗口尺寸（物理像素），防止布局挤爆
+      // 多分辨率适配：限制最小窗口尺寸（物理像素），防止布局挤爆。
+      // 最小值按 DPI 缩放：860×600 是逻辑尺寸，物理像素必须随缩放放大
       auto info = reinterpret_cast<MINMAXINFO*>(lparam);
-      info->ptMinTrackSize.x = 860;
-      info->ptMinTrackSize.y = 600;
+      info->ptMinTrackSize.x = Scale(860, scale_factor_);
+      info->ptMinTrackSize.y = Scale(600, scale_factor_);
       return 0;
     }
 

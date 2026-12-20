@@ -140,7 +140,14 @@ class KooClient {
   /// 独立服务端进程地址，如 http://127.0.0.1:5577
   final String origin;
 
-  final HttpClient _http = HttpClient();
+  final HttpClient _http = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 3);
+
+  /// 单请求超时上限（连接超时另见 connectionTimeout）。
+  static const Duration kooHttpTimeout = Duration(seconds: 10);
+
+  /// 释放底层 socket（临时客户端用完即关）。
+  void close() => _http.close(force: true);
 
   Map<String, String> baseHeaders() => {
         'x-koo-platform': config.platformValue,
@@ -164,8 +171,10 @@ class KooClient {
     if (body != null) {
       req.add(body);
     }
-    final res = await req.close();
-    final bodyStr = await utf8.decoder.bind(res).join();
+    // 请求/响应全程限时：服务端挂起时客户端不再永久卡死
+    final res = await req.close().timeout(kooHttpTimeout);
+    final bodyStr =
+        await utf8.decoder.bind(res).join().timeout(kooHttpTimeout);
     final resHeaders = <String, String>{};
     res.headers
         .forEach((name, values) => resHeaders[name] = values.join(', '));

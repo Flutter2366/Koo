@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../core/b64url.dart';
+import '../core/child_guard.dart';
 import '../core/es256.dart';
 import '../core/koo_client.dart';
 import '../core/l10n.dart';
@@ -167,6 +168,12 @@ class WorkbenchController extends ChangeNotifier {
   /// 启动服务端窗口（koo.exe --server --port N），轮询 health 直到就绪。
   /// 供控制条 [启动服务端] 按钮与运行前保障共用。
   Future<void> startServer() async {
+    // 已有拉起中的服务端：避免双击 [启动服务端] 重复 spawn 出多个窗口
+    if (_spawnedServer != null) {
+      await pingServer();
+      if (serverOk) return;
+    }
+    KooClient? poll;
     try {
       final exe = Platform.resolvedExecutable;
       _spawnedServer = await Process.start(exe, <String>[
@@ -174,6 +181,8 @@ class WorkbenchController extends ChangeNotifier {
         '--port',
         '$port',
       ], mode: ProcessStartMode.detached);
+      // 内核级守护：客户端退出（含点 X/崩溃）时由 Job Object 收割服务端
+      bindChildToClientLifetime(_spawnedServer!.pid);
       log(
         'srv',
         t(
@@ -182,10 +191,11 @@ class WorkbenchController extends ChangeNotifier {
           'starting local server window (--server --port $port)…',
         ),
       );
+      poll = _client();
       for (var i = 0; i < 24; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
         try {
-          health = await _client().health();
+          health = await poll.health();
           serverOk = true;
           connectionError = null;
           log(
@@ -199,14 +209,17 @@ class WorkbenchController extends ChangeNotifier {
       log('err', t('服务端未在预期时间内就绪', '伺服器未在預期時間內就緒', 'server not ready in time'));
     } catch (e) {
       log('err', t('启动服务端失败：$e', '啟動伺服器失敗：$e', 'start server failed: $e'));
+    } finally {
+      poll?.close();
     }
     notifyListeners();
   }
 
   /// 探活并刷新健康指标。
   Future<void> pingServer() async {
+    final client = _client();
     try {
-      health = await _client().health();
+      health = await client.health();
       serverOk = true;
       connectionError = null;
       log(
@@ -224,6 +237,8 @@ class WorkbenchController extends ChangeNotifier {
           'server unreachable at $origin (run dart run tool/koo_server.dart first)',
         ),
       );
+    } finally {
+      client.close();
     }
     notifyListeners();
   }
@@ -253,10 +268,13 @@ class WorkbenchController extends ChangeNotifier {
       history.add(report);
       verifySnapshot = report.verifySteps;
       // 顺手刷新健康指标（失败不影响主流程）
+      final hc = _client();
       try {
-        health = await _client().health();
+        health = await hc.health();
         serverOk = true;
-      } catch (_) {}
+      } catch (_) {
+        hc.close();
+      }
       log(
         'ok',
         t(
