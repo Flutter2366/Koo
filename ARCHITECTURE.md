@@ -143,7 +143,8 @@ profile-format == 3? ──否→ 426 client_update_required
    CNG AES-GCM/随机/SHA-256，编译进 exe，原生↔Dart 对拍进 CI
 3. **C 核心 v0.3**：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
    届时内存自检恒 0 命中）+ ES256 迁 CNG（DER→raw r||s 转换层）
-4. **真实只读模式**：外部注入 base URL / 路由表 / 凭证，绝不触碰 refresh 路由
+
+（本项目定位为回环模拟服务端的教学工作台，不接真实服务器，故无「真实只读模式」项。）
 
 已交付：红蓝对抗一键台（重放/篡改 Rayid tag/篡改 Body bht/仅盗用 Token）、
 Vault 模拟 Keystore 信封（AAD=文件名绑定）、五视图 M3E 工作台。

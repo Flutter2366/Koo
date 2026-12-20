@@ -138,7 +138,6 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
   Dart fallback kept, native↔Dart parity tests run in CI
 - [ ] crypto_core v0.3: fully native XSalsa20-Poly1305 secretbox (keys flow
   as native pointers; memory scan then always-zero) + ES256 via CNG
-- [ ] Read-only real-server mode (never touches the refresh route)
 - [ ] Bilingual whitepaper
 
 ## Releasing (maintainers)

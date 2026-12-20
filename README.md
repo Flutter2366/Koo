@@ -147,7 +147,6 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
   + CNG 随机/SHA-256；Dart 实现保留为回退路径，native↔Dart 对拍测试进 CI
 - [ ] crypto_core v0.3：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
   届时内存自检恒 0 命中）+ ES256 迁 CNG
-- [ ] 真实服务器只读模式（绝不触碰 refresh 路由）
 - [ ] 中英双语白皮书
 
 ## 发布流程（维护者）
