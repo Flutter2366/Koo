@@ -20,7 +20,7 @@ class KooProtocolConfig {
     },
     this.clientKey =
         '9c2ad7f1e04b3d5a8c6f01e2b4d7a9c3f5e8b1d4a7c0e3f6b9d2c5e8a1b4d7f0',
-    this.userAgent = 'koo-demo-client/0.1.0(1)',
+    this.userAgent = 'Koo-Demo-Client/1.3.0(1)',
     this.platformValue = 'windows',
     this.versionValue = '0.1.0',
     this.channelValue = 'stable',

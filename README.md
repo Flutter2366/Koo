@@ -1,4 +1,4 @@
-# koo · 信封算法工作台（Flutter Windows PoC）
+# Koo · 信封算法工作台（Flutter Windows PoC）
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 **简体中文** · [English](README_EN.md)
@@ -50,11 +50,11 @@
 
 ### 方式一：下载现成包
 
-到 [Releases](../../releases) 下载 `koo-<版本>-win-x64.zip`，解压后：
+到 [Releases](../../releases) 下载 `Koo-<版本>-win-x64.zip`，解压后：
 
 ```bat
-koo.exe --server    :: 先起服务端窗口
-koo.exe             :: 再开客户端工作台（或直接在服务端窗口点「启动客户端」）
+Koo.exe --server    :: 先起服务端窗口
+Koo.exe             :: 再开客户端工作台（或直接在服务端窗口点「启动客户端」）
 ```
 
 ### 方式二：源码运行
@@ -69,8 +69,8 @@ flutter build windows     # 或 flutter run -d windows（客户端模式）
 **同一个 exe 双模式**（运行时读命令行参数，无需二次构建）：
 
 ```bash
-koo.exe --server            # 模拟服务端 GUI：状态卡 + 实时请求流 + 判定链
-koo.exe                     # 客户端工作台：六视图 + F5 一键全链路
+Koo.exe --server            # 模拟服务端 GUI：状态卡 + 实时请求流 + 判定链
+Koo.exe                     # 客户端工作台：六视图 + F5 一键全链路
 ```
 
 - 服务端 GUI 里有 **[启动客户端]** 按钮：自动拉起客户端窗口并携带
@@ -146,9 +146,9 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 2. `flutter test` 全绿 → `flutter analyze` 0 issue
 3. `flutter build windows --release`
 4. 打包产物（保持仓库单一文件夹，zip 放仓库外）：
-   `tar -a -cf ../koo-<版本>-win-x64.zip -C build/windows/x64/runner/Release .`
+   `tar -a -cf ../Koo-<版本>-win-x64.zip -C build/windows/x64/runner/Release .`
 5. `git tag -a v<版本> -m "…"` → `git push origin main --tags`
-6. GitHub Releases 页（或 `gh release create v<版本> ../koo-<版本>-win-x64.zip`
+6. GitHub Releases 页（或 `gh release create v<版本> ../Koo-<版本>-win-x64.zip`
    ，notes 直接取 CHANGELOG 对应小节）
 
 ## License

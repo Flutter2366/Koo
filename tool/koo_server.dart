@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:koo/core/protocol_config.dart';
 import 'package:koo/server/mock_server.dart';
 
-/// koo 回环模拟服务端（独立进程，与 Flutter 客户端分离）。
+/// Koo 回环模拟服务端（独立进程，与 Flutter 客户端分离）。
 ///
 /// 用法：`dart run tool/koo_server.dart --port 5577`
 /// 纯 Dart 实现，无 Flutter 依赖；先起它，再跑客户端
@@ -24,7 +24,7 @@ Future<void> main(List<String> args) async {
   };
   final bound = await server.start(port: port);
   stdout.writeln('============================================');
-  stdout.writeln(' koo 回环模拟服务端');
+  stdout.writeln(' Koo 回环模拟服务端');
   stdout.writeln(' 监听: http://127.0.0.1:$bound');
   stdout.writeln(' 客户端地址栏填: 127.0.0.1:$bound');
   stdout.writeln(' 路由: /register · /profile(GET/POST) · /health');

@@ -174,7 +174,7 @@ class MockServer {
     lastVerifySteps.clear();
     _json(req, 200, {
       'ok': true,
-      'service': 'koo-mock-server',
+      'service': 'Koo-mock-server',
       'uptime_s': DateTime.now().difference(_startedAt).inSeconds,
       'sessions': sessionCount,
       'jti_seen': seenJtiCount,

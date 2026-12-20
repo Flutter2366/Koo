@@ -112,9 +112,9 @@ class _AppShellState extends State<AppShell> {
             const SizedBox(width: 12),
             Text(
               t(
-                'koo · 信封算法工作台',
+                'Koo · 信封算法工作台',
                 'koo · 信封演算法工作臺',
-                'koo · Envelope Algorithm Workbench',
+                'Koo · Envelope Algorithm Workbench',
               ),
             ),
           ],

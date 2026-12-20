@@ -26,7 +26,7 @@ class KooApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: ThemeSettings.instance,
       builder: (context, _) => MaterialApp(
-        title: serverMode ? 'koo · 模拟服务端' : 'koo · 信封算法工作台',
+        title: serverMode ? 'Koo · 模拟服务端' : 'Koo · 信封算法工作台',
         theme: KooThemes.light(),
         darkTheme: KooThemes.dark(),
         themeMode: ThemeMode.system,

@@ -96,7 +96,7 @@ class _ServerHomeState extends State<ServerHome> {
           children: [
             RoleBadge(label: '服务端', icon: Icons.dns),
             SizedBox(width: 12),
-            Text('koo · 模拟服务端（独立进程）'),
+            Text('Koo · 模拟服务端（独立进程）'),
           ],
         ),
         actions: [

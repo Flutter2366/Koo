@@ -1,4 +1,4 @@
-# koo · Envelope Algorithm Workbench (Flutter Windows PoC)
+# Koo · Envelope Algorithm Workbench (Flutter Windows PoC)
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [简体中文](README.md) · **English**
@@ -37,12 +37,12 @@
   synthetic (RFC-reserved `example.net` domains)
 
 ### Dual GUI (one exe, two modes via runtime args)
-- `koo.exe --server` → **mock server GUI**: status card, [Launch client]
+- `Koo.exe --server` → **mock server GUI**: status card, [Launch client]
   (spawns the client window with `--connect`), [Reset session pool], live
   feed of raw client data (authorization / dpop JWT / body), and the real
   zero-trust verification chain — accept if it verifies, reject if not,
   with ⛔ blocked cards for attacks
-- `koo.exe` → **client workbench, six views**:
+- `Koo.exe` → **client workbench, six views**:
   ① Flow (per-step µs timings, replay animation, single-step) ② Byte anatomy
   (clickable slices with HEX/SHA-256, press-to-reveal secrets) ③ Server view
   (health metrics + verification chain) ④ Red/Blue attack lab (replay /
@@ -50,7 +50,7 @@
   envelope demo) ⑤ Memory demo (VirtualQueryEx + ReadProcessMemory self-scan
   for plaintext residue — honest results) ⑥ Logs
 - **Truly one-click**: opening the client pings the server; if offline it
-  auto-spawns a local server window (`koo.exe --server --port`) and waits
+  auto-spawns a local server window (`Koo.exe --server --port`) and waits
   until healthy. F5 also runs the full loop
 - Appearance: M3 Expressive color picker (4 presets + hue slider, persisted
   to in-app `theme.json` — appearance only, no secrets); theme follows the
@@ -73,8 +73,8 @@ flutter build windows # or: flutter run -d windows (client mode)
 Then:
 
 ```bat
-koo.exe --server    :: start the mock server GUI first
-koo.exe             :: open the client workbench (or click "Launch client"
+Koo.exe --server    :: start the mock server GUI first
+Koo.exe             :: open the client workbench (or click "Launch client"
                     ::  in the server window — it passes --connect for you)
 ```
 
@@ -144,9 +144,9 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
 2. `flutter test` green → `flutter analyze` clean
 3. `flutter build windows --release`
 4. Package (keep the repo single-folder; zip goes outside it):
-   `tar -a -cf ../koo-<ver>-win-x64.zip -C build/windows/x64/runner/Release .`
+   `tar -a -cf ../Koo-<ver>-win-x64.zip -C build/windows/x64/runner/Release .`
 5. `git tag -a v<ver> -m "…"` → `git push origin main --tags`
-6. GitHub Releases (or `gh release create v<ver> ../koo-<ver>-win-x64.zip`,
+6. GitHub Releases (or `gh release create v<ver> ../Koo-<ver>-win-x64.zip`,
    notes taken from the matching CHANGELOG section)
 
 ## Known limitations
