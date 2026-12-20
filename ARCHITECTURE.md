@@ -164,4 +164,4 @@ profile-format == 3? ──否→ 426 client_update_required
 （本项目定位为回环模拟服务端的教学工作台，不接真实服务器，故无「真实只读模式」项。）
 
 已交付：红蓝对抗一键台（重放/篡改 Rayid tag/篡改 Body bht/仅盗用 Token）、
-Vault 模拟 Keystore 信封（AAD=文件名绑定）、五视图 M3E 工作台。
+Vault 模拟 Keystore 信封（AAD=文件名绑定）、六视图 M3E 工作台。

@@ -16,6 +16,29 @@
 | <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 
 
+## 架构一图流（双进程加密数据流）
+
+```mermaid
+sequenceDiagram
+    participant C as 客户端 Koo.exe（UI + 后台 Isolate + C 核心）
+    participant S as 服务端 Koo.exe --server（MockServer）
+    Note over C: 身份生成：CNG 直接生成 DPoP P-256（d 从不出堆）<br/>keybox 生成 box sk（sk 永不进 Dart 堆）
+    C->>S: POST /register（jwk + box 公钥）
+    S-->>C: access_token（token ↔ jwk 指纹 jkt 绑定）
+    Note over C: DPoP 签名：htm/htu/iat/jti/bht/ath<br/>ES256 raw r||s 64B（CNG 句柄）
+    C->>S: GET /profile（Authorization: DPoP … + dpop JWT）
+    Note over S: 13 步零信任判定链：jkt 比对 → 验签 →<br/>iat ±30s → jti 防重放 → bht → ath → format 3
+    alt 任一步不过
+        S-->>C: 401 / 426（判定链经 x-koo-trace 头回传渲染）
+    end
+    Note over S: 动静分离下发：routing.key（随机 32B）进载荷尾<br/>真 uuid 只进 Rayid 头，绝不进载荷
+    S-->>C: SealedBox 载荷（26 节点模板·占位 uuid + routing.key）<br/>Rayid 头（12B nonce + 36B ct + 16B tag）
+    Note over C: 解 SealedBox（X25519+HSalsa20+BLAKE2b，全 C）<br/>AES-GCM 解 Rayid → 真 uuid → 模板替换 26 处
+```
+
+> 密钥与中间量全程内存态：v0.4 起密钥类明文（DPoP d / box sk）只在 C 缓冲，
+> 内存自检扫描恒 0 命中。详见[架构白皮书](ARCHITECTURE.md)。
+
 ## 特性一览
 
 ### 算法链（1:1 参考实现语义 · 原生优先，Dart 回退）
@@ -37,20 +60,21 @@
 - **载荷结构镜像真实样本**：mihomo_yaml(26 节点模板占位 uuid) + node_access + routing 尾部，
   内容全合成（域名走 example.net 保留域）
 
-### 五视图工作台（M3 Expressive 配色 · 主题纯跟随系统 · F5 一键全链路）
+### 六视图工作台（M3 Expressive 配色 · 主题纯跟随系统 · F5 一键全链路）
 | 视图 | 内容 |
 |---|---|
 | **流程链路** | 客户端/服务端双侧节点图：注册 → DPoP 签名 → 零信任验签 → 动静分离下发 → 解封 → uuid，每节点实测 µs 耗时，支持**按真实耗时重放动画**与**单步点亮** |
 | **字节解剖** | JWT 三段色条（可点看解码 JSON）、SealedBox epk/tag/ct 切片、Rayid 12+36+16 切片（可点看偏移/HEX/SHA-256 摘要），敏感值按住查看 |
 | **服务端视角** | 服务端健康指标（health 探活：会话数/jti 缓存/routing.key 轮换次数）+ 最近请求的**零信任验签判定链**（经 `x-koo-trace` 响应头跨进程回传） |
 | **红蓝对抗台** | 一键复现：**重放攻击**（复用 jti → 401 Replay Detected）、**篡改 Rayid tag**（GCM 拒绝零明文）、**篡改 Body 1 字节**（bht 绑定拒绝）、**仅盗用 Token**（缺 DPoP 证明拒收）+ 手动解封试验台（自己改 rayid/key 试）+ Vault 信封演示 |
+| **内存演示** | 进程内存残留自检仪：VirtualQueryEx + ReadProcessMemory 扫描自己进程搜明文特征，实时呈现命中；v0.4 起密钥类明文恒 0 命中 + C 核心原生擦除/原语演练卡 |
 | **运行日志** | 毫秒时间戳、级别染色、等宽输出（全内存，不落盘） |
 
 ### 架构与工程细节
 - **服务端/客户端彻底拆分**：mock server 是独立 Dart 进程（`tool/koo_server.dart`，带毫秒级请求日志），客户端纯客户端；加密通信跨进程，判定链经响应头回传渲染
 - **零卡顿**：全链路加密（ECDSA/X25519/SealedBox 均为纯 Dart 大数运算）在**后台 Isolate** 执行，UI 线程零阻塞
 - **字体**：正文微软雅黑（Latin/中文同字族，粗细一致），Consolas 仅用于数据/十六进制区
-- **依赖最新**：pointycastle 4.0.0 / material_ui 1.5.0 / cupertino_icons 2.0.0
+- **依赖最新**：material_ui 1.14 / pointycastle 4.0 / ffi 2.2（Dependabot 每周盯新）
 
 ### 零落盘（Zero-Disk）
 密钥/令牌/uuid 只在内存流转，用后 `fillRange(0)` 覆写；不接 shared_preferences/文件/数据库；日志不打印敏感值。
@@ -71,11 +95,16 @@ Koo.exe             :: 再开客户端工作台（或直接在服务端窗口点
 ```bash
 # 依赖：Flutter stable + Windows desktop（VS2022 工具链 + CMake）
 flutter pub get
-powershell -ExecutionPolicy Bypass -File windows\crypto_core\build.ps1
-                          # 可选：构建 crypto_core.dll，让 flutter test 的
-                          # 原生对拍测试（native_core_test）真实执行（CI 同款）
-flutter test              # 固定向量 + 闭环 e2e + 攻击场景 + 回归 + 原生对拍 全绿
+flutter test              # 固定向量 + 闭环 e2e + 攻击场景 + 回归 全绿（原生对拍自动跳过）
 flutter build windows     # 或 flutter run -d windows（客户端模式）
+```
+
+可选：构建 `crypto_core.dll` 让 flutter test 的**原生对拍测试**（native_core_test）
+真实执行（CI 同款，执行前先跑这步）：
+
+```bash
+powershell -ExecutionPolicy Bypass -File windows\crypto_core\build.ps1
+flutter test
 ```
 
 **同一个 exe 双模式**（运行时读命令行参数，无需二次构建）：

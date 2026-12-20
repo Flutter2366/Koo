@@ -196,7 +196,7 @@ regenerated randomly per server start.
 
 Delivered: red/blue attack one-click lab (replay / Rayid-tag tamper / body
 bht tamper / bearer theft), Vault simulated Keystore envelope (AAD bound to
-filename), five-view M3E workbench.
+filename), six-view M3E workbench.
 
 This project is deliberately a teaching workbench around a loopback mock
 server; it does not connect to any real server (by design there is no

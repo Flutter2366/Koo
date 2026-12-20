@@ -18,6 +18,29 @@
 |---|---|
 | <img src="docs/shot-flow-light.png" width="100%"> | <img src="docs/shot-flow-dark.png" width="100%"> |
 
+## Architecture at a glance (dual-process crypto data flow)
+
+```mermaid
+sequenceDiagram
+    participant C as Client Koo.exe (UI + background Isolate + C core)
+    participant S as Server Koo.exe --server (MockServer)
+    Note over C: Identity: DPoP P-256 generated inside CNG (d never born)<br/>keybox generates box sk (sk never enters the Dart heap)
+    C->>S: POST /register (jwk + box public key)
+    S-->>C: access_token (token bound to jwk thumbprint jkt)
+    Note over C: DPoP signing: htm/htu/iat/jti/bht/ath<br/>ES256 raw r||s 64B (CNG handle)
+    C->>S: GET /profile (Authorization: DPoP … + dpop JWT)
+    Note over S: 13-step zero-trust chain: jkt match → verify →<br/>iat ±30s → jti replay guard → bht → ath → format 3
+    alt any step fails
+        S-->>C: 401 / 426 (verdict chain echoed via x-koo-trace header)
+    end
+    Note over S: Dynamic/static split: routing.key (random 32B) rides the<br/>payload tail; the real uuid only rides the Rayid header
+    S-->>C: SealedBox payload (26-node template·placeholder uuid + routing.key)<br/>Rayid header (12B nonce + 36B ct + 16B tag)
+    Note over C: Open SealedBox (X25519+HSalsa20+BLAKE2b, all in C)<br/>AES-GCM opens Rayid → real uuid → 26 template substitutions
+```
+
+> Keys and intermediates stay in memory the whole time: since v0.4 key
+> plaintext (DPoP d / box sk) lives only in C buffers — the memory scanner
+> is always 0-hit on key material. See the [architecture whitepaper](ARCHITECTURE_EN.md).
 
 ## Highlights
 
@@ -59,13 +82,15 @@
 - Zero-Disk: keys/tokens/uuids live in memory only and are wiped after use —
   no persistence touches secrets; the only stored file is the appearance &
   language preference (`theme.json`, no sensitive data)
-- Dependencies kept current: pointycastle 4.0.0 · material_ui 1.5.0 · ffi
+- Dependencies kept current: material_ui 1.14 · pointycastle 4.0 · ffi 2.2
+  (Dependabot watches weekly)
 
 ## Quick start (dual GUI, same exe)
 
 ```bash
 flutter pub get
-flutter test          # 36 tests: fixed vectors + closed-loop e2e + attacks
+flutter test          # fixed vectors + closed-loop e2e + attacks + regressions
+                      # (native parity tests auto-skip without the DLL)
 flutter build windows # or: flutter run -d windows (client mode)
 ```
 
