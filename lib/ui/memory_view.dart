@@ -25,6 +25,9 @@ class _MemoryViewState extends State<MemoryView> {
   bool _scanToken = true;
   bool _scanRoutingKey = false;
   bool _scanning = false;
+  double _progress = 0;
+  int _scannedMb = 0;
+  MemoryScanSession? _session;
   MemoryScanResult? _result;
   String? _error;
 
@@ -43,12 +46,26 @@ class _MemoryViewState extends State<MemoryView> {
     };
     setState(() {
       _scanning = true;
+      _progress = 0;
+      _scannedMb = 0;
       _error = null;
     });
     try {
-      final result = await scanProcessMemory(patterns: patterns);
+      final session = startMemoryScan(patterns: patterns, onProgress: (frac, bytes) {
+        if (mounted) {
+          setState(() {
+            _progress = frac;
+            _scannedMb = bytes ~/ 1048576;
+          });
+        }
+      });
+      _session = session;
+      final result = await session.result;
       if (!mounted) return;
-      setState(() => _result = result);
+      setState(() {
+        _result = result;
+        _progress = 1;
+      });
       widget.controller.log('lab',
           '内存扫描 · ${result.scannedBytes ~/ 1048576}MB / ${result.regions} 区域 · ${result.elapsedMs}ms · 命中 ${result.hits.length} 处');
     } catch (e) {
@@ -105,6 +122,14 @@ class _MemoryViewState extends State<MemoryView> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (_scanning) ...[
+                  LinearProgressIndicator(value: _progress),
+                  const SizedBox(height: 4),
+                  Text('${t('已扫描', '已掃描', 'scanned')} ${_scannedMb}MB',
+                      style: TextStyle(
+                          fontSize: 11, color: cs.onSurfaceVariant)),
+                ],
+                const SizedBox(height: 6),
                 Row(children: [
                   FilledButton.icon(
                     onPressed:
@@ -118,6 +143,12 @@ class _MemoryViewState extends State<MemoryView> {
                         : const Icon(Icons.search, size: 18),
                     label: Text(_scanning ? t('扫描中…', '掃描中…', 'Scanning…') : t('开始扫描本进程', '開始掃描本行程', 'Scan this process')),
                   ),
+                  const SizedBox(width: 10),
+                  if (_scanning)
+                    FilledButton.tonal(
+                      onPressed: () => _session?.cancel(),
+                      child: Text(t('取消', '取消', 'Cancel')),
+                    ),
                   const SizedBox(width: 10),
                   if (!hasReport)
                     Text(t('先执行一次全链路（需要现场明文样本）', '先執行一次全鏈路（需要現場明文樣本）', 'Run the full loop first (needs live plaintext samples)'),
