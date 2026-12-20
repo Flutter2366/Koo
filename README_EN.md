@@ -13,6 +13,16 @@
 >
 > License: **GPL-3.0** · See [CHANGELOG.md](CHANGELOG.md) for the current version.
 
+## Screenshots
+
+| Flow (wide two-column · real timings) | Settings · language + M3E color picker |
+|---|---|
+| ![Flow](docs/shot-flow-light.png) | ![Settings](docs/shot-settings.png) |
+| **Byte anatomy** (clickable slices + HEX/SHA-256) | **Memory demo** (self-scans plaintext residue) |
+| ![Byte anatomy](docs/shot-anatomy-light.png) | ![Memory](docs/shot-memory.png) |
+
+Server GUI (live request feed + verify chain + blocked cards): ![Server](docs/shot-server.png)
+
 ## Highlights
 
 ### Algorithm layer (pure Dart, byte-identical to the reference implementation)

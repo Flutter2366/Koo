@@ -10,6 +10,16 @@
 >
 > License: **GPL-3.0** · 当前版本见 [CHANGELOG.md](CHANGELOG.md)
 
+## 界面速览
+
+| 流程链路（宽屏双栏 · 实测耗时） | 设置 · 语言 + M3E 配色自选 |
+|---|---|
+| ![流程链路](docs/shot-flow-light.png) | ![设置](docs/shot-settings.png) |
+| **字节解剖**（可点切片 + HEX/SHA-256） | **内存演示**（自检进程明文残留） |
+| ![字节解剖](docs/shot-anatomy-light.png) | ![内存演示](docs/shot-memory.png) |
+
+服务端 GUI（实时请求流 + 判定链 + 拦截卡片）：![服务端](docs/shot-server.png)
+
 ## 特性一览
 
 ### 算法链（1:1 参考实现语义，纯 Dart 实现）
