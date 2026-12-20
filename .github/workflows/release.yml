@@ -4,12 +4,16 @@ on:
     tags: ['v*']
 permissions:
   contents: write
+concurrency:
+  group: release-${{ github.ref }}
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -25,5 +29,3 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: koo-*.zip
-          body: |
-            ${{ github.event.head_commit.message }}
