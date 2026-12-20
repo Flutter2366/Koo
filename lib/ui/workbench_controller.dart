@@ -101,18 +101,15 @@ class WorkbenchController extends ChangeNotifier {
   final List<LogEntry> logs = <LogEntry>[];
 
   String get origin => 'http://$host:$port';
-  int get deliveries =>
-      (health?['deliveries'] as num?)?.toInt() ?? 0;
-  int get sessionCount =>
-      (health?['sessions'] as num?)?.toInt() ?? 0;
+  int get deliveries => (health?['deliveries'] as num?)?.toInt() ?? 0;
+  int get sessionCount => (health?['sessions'] as num?)?.toInt() ?? 0;
   int get seenJtiCount => (health?['jti_seen'] as num?)?.toInt() ?? 0;
   String? get sessionUuid => lastReport?.uuid;
 
   /// 最近的判定链：优先当前报告，攻击实验后为该次请求的判定。
-  List<VerifyStep> get currentVerify =>
-      verifySnapshot.isNotEmpty
-          ? verifySnapshot
-          : (lastReport?.verifySteps ?? const <VerifyStep>[]);
+  List<VerifyStep> get currentVerify => verifySnapshot.isNotEmpty
+      ? verifySnapshot
+      : (lastReport?.verifySteps ?? const <VerifyStep>[]);
 
   /// 客户端退出时，若服务端是本进程自动拉起的且仍存活，尝试关闭其窗口进程。
   void shutdownSpawnedServer() {
@@ -134,8 +131,7 @@ class WorkbenchController extends ChangeNotifier {
   /// 地址栏文本 → host:port（非法输入忽略）。
   void setEndpoint(String text) {
     final t = text.trim();
-    final m =
-        RegExp(r'^\[?([\w.\-]+)\]?:(\d+)$').firstMatch(t);
+    final m = RegExp(r'^\[?([\w.\-]+)\]?:(\d+)$').firstMatch(t);
     if (m == null) return;
     host = m.group(1)!;
     port = int.parse(m.group(2)!);
@@ -155,30 +151,58 @@ class WorkbenchController extends ChangeNotifier {
     await pingServer();
     if (serverOk) return;
     if (host != '127.0.0.1' && host != 'localhost') {
-      log('err', t('服务端不可达 $origin（远程地址不会自动拉起，请确认对端服务端已启动）', '伺服器不可達 $origin（遠端位址不會自動拉起，請確認對端伺服器已啟動）', 'server unreachable at $origin (remote addresses are not auto-started)'));
+      log(
+        'err',
+        t(
+          '服务端不可达 $origin（远程地址不会自动拉起，请确认对端服务端已启动）',
+          '伺服器不可達 $origin（遠端位址不會自動拉起，請確認對端伺服器已啟動）',
+          'server unreachable at $origin (remote addresses are not auto-started)',
+        ),
+      );
       notifyListeners();
       return;
     }
     try {
       final exe = Platform.resolvedExecutable;
-      _spawnedServer = await Process.start(
-        exe,
-        <String>['--server', '--port', '$port'],
-        mode: ProcessStartMode.detached,
+      _spawnedServer = await Process.start(exe, <String>[
+        '--server',
+        '--port',
+        '$port',
+      ], mode: ProcessStartMode.detached);
+      log(
+        'srv',
+        t(
+          '服务端离线 → 自动拉起服务端窗口（--server --port $port）…',
+          '伺服器離線 → 自動拉起伺服器視窗（--server --port $port）…',
+          'server offline → auto-starting local server window (--server --port $port)…',
+        ),
       );
-      log('srv', t('服务端离线 → 自动拉起服务端窗口（--server --port $port）…', '伺服器離線 → 自動拉起伺服器視窗（--server --port $port）…', 'server offline → auto-starting local server window (--server --port $port)…'));
       for (var i = 0; i < 24; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
         try {
           health = await _client().health();
           serverOk = true;
           connectionError = null;
-          log('srv', t('自动拉起的服务端已就绪 $origin', '自動拉起的伺服器已就緒 $origin', 'auto-started server ready at $origin'));
+          log(
+            'srv',
+            t(
+              '自动拉起的服务端已就绪 $origin',
+              '自動拉起的伺服器已就緒 $origin',
+              'auto-started server ready at $origin',
+            ),
+          );
           notifyListeners();
           return;
         } catch (_) {}
       }
-      log('err', t('自动拉起的服务端未在预期时间内就绪', '自動拉起的伺服器未在預期時間內就緒', 'auto-started server not ready in time'));
+      log(
+        'err',
+        t(
+          '自动拉起的服务端未在预期时间内就绪',
+          '自動拉起的伺服器未在預期時間內就緒',
+          'auto-started server not ready in time',
+        ),
+      );
     } catch (e) {
       log('err', t('自动拉起服务端失败：$e', '自動拉起伺服器失敗：$e', 'auto-start failed: $e'));
     }
@@ -191,12 +215,21 @@ class WorkbenchController extends ChangeNotifier {
       health = await _client().health();
       serverOk = true;
       connectionError = null;
-      log('srv',
-          '服务端在线 $origin · 会话 ${health!['sessions']} · jti 缓存 ${health!['jti_seen']} · 轮换 ${health!['deliveries']} 次 · 已运行 ${health!['uptime_s']}s');
+      log(
+        'srv',
+        '服务端在线 $origin · 会话 ${health!['sessions']} · jti 缓存 ${health!['jti_seen']} · 轮换 ${health!['deliveries']} 次 · 已运行 ${health!['uptime_s']}s',
+      );
     } catch (e) {
       serverOk = false;
       connectionError = e.toString();
-      log('err', t('服务端不可达 $origin（先运行 dart run tool/koo_server.dart）', '伺服器不可達 $origin（先執行 dart run tool/koo_server.dart）', 'server unreachable at $origin (run dart run tool/koo_server.dart first)'));
+      log(
+        'err',
+        t(
+          '服务端不可达 $origin（先运行 dart run tool/koo_server.dart）',
+          '伺服器不可達 $origin（先執行 dart run tool/koo_server.dart）',
+          'server unreachable at $origin (run dart run tool/koo_server.dart first)',
+        ),
+      );
     }
     notifyListeners();
   }
@@ -210,9 +243,12 @@ class WorkbenchController extends ChangeNotifier {
       await ensureServerAvailable();
       identity ??= KooDeviceIdentity.generate();
       keystore ??= SimKeystore();
+      final templatePath =
+          '${File(Platform.resolvedExecutable).parent.path}/config_template.yaml';
       final report = await runFullLoopInBackground(
         config: config,
         origin: origin,
+        templateOutPath: templatePath,
         dBytes: identity!.sigKeyPair.dBytes,
         qxBytes: identity!.sigKeyPair.qxBytes,
         qyBytes: identity!.sigKeyPair.qyBytes,
@@ -227,13 +263,26 @@ class WorkbenchController extends ChangeNotifier {
         health = await _client().health();
         serverOk = true;
       } catch (_) {}
-      log('ok',
-          t('全链路成功 · uuid ${report.uuid} · 密封 ${report.sealed.total}B · 后台 Isolate 总耗时 ${report.totalUs}µs', '全鏈路成功 · uuid ${report.uuid} · 密封 ${report.sealed.total}B · 後台 Isolate 總耗時 ${report.totalUs}µs', 'loop OK · uuid ${report.uuid} · sealed ${report.sealed.total}B · total ${report.totalUs}µs'));
+      log(
+        'ok',
+        t(
+          '全链路成功 · uuid ${report.uuid} · 密封 ${report.sealed.total}B · 后台 Isolate 总耗时 ${report.totalUs}µs',
+          '全鏈路成功 · uuid ${report.uuid} · 密封 ${report.sealed.total}B · 後台 Isolate 總耗時 ${report.totalUs}µs',
+          'loop OK · uuid ${report.uuid} · sealed ${report.sealed.total}B · total ${report.totalUs}µs',
+        ),
+      );
       return null;
     } catch (e) {
       serverOk = false;
       connectionError = e.toString();
-      log('err', t('全链路失败：$e（确认独立服务端已启动并地址正确）', '全鏈路失敗：$e（確認獨立伺服器已啟動並位址正確）', 'loop failed: $e (make sure the standalone server is up)'));
+      log(
+        'err',
+        t(
+          '全链路失败：$e（确认独立服务端已启动并地址正确）',
+          '全鏈路失敗：$e（確認獨立伺服器已啟動並位址正確）',
+          'loop failed: $e (make sure the standalone server is up)',
+        ),
+      );
       return e.toString();
     } finally {
       running = false;
@@ -249,7 +298,9 @@ class WorkbenchController extends ChangeNotifier {
   Future<AttackResult> replayAttack() async {
     final r = lastReport!;
     final origJti = r.jwt.payloadMap['jti'] as String;
-    final jwt = identity!.dpopSigner(config).sign(
+    final jwt = identity!
+        .dpopSigner(config)
+        .sign(
           htm: 'GET',
           htu: config.routeUrl(origin, 'profile'),
           accessToken: r.token,
@@ -257,17 +308,26 @@ class WorkbenchController extends ChangeNotifier {
         );
     final res = await _client().sendProfile(token: r.token, jwt: jwt);
     _captureVerify(res.verify);
-    final defended =
-        res.status == 401 && res.body.contains('replay_detected');
-    log('lab',
-        '重放攻击（复用 jti）→ HTTP ${res.status} · ${defended ? '被 jti 缓存拦截' : '异常'}');
+    final defended = res.status == 401 && res.body.contains('replay_detected');
+    log(
+      'lab',
+      '重放攻击（复用 jti）→ HTTP ${res.status} · ${defended ? '被 jti 缓存拦截' : '异常'}',
+    );
     notifyListeners();
     return AttackResult(
       title: '重放攻击（Replay）',
       defended: defended,
       verdict: defended
-          ? t('签名全新合法，但 jti 已用过 —— 服务端命中一次性缓存，直接拦截', '簽名全新合法，但 jti 已用過 —— 伺服器命中一次性快取，直接攔截', 'fresh valid signature, but the jti was already used — one-time cache blocked it')
-          : t('意外结果（应被拦截）', '意外結果（應被攔截）', 'unexpected (should have been blocked)'),
+          ? t(
+              '签名全新合法，但 jti 已用过 —— 服务端命中一次性缓存，直接拦截',
+              '簽名全新合法，但 jti 已用過 —— 伺服器命中一次性快取，直接攔截',
+              'fresh valid signature, but the jti was already used — one-time cache blocked it',
+            )
+          : t(
+              '意外结果（应被拦截）',
+              '意外結果（應被攔截）',
+              'unexpected (should have been blocked)',
+            ),
       httpStatus: res.status,
       serverDetail: _lastServerStep('jti'),
     );
@@ -281,18 +341,29 @@ class WorkbenchController extends ChangeNotifier {
     final codec = RayidCodec(config.aadBytes);
     try {
       final uuid = codec.open(
-          rayidB64: b64uEncode(raw), key32: b64uDecode(r.routingKey));
+        rayidB64: b64uEncode(raw),
+        key32: b64uDecode(r.routingKey),
+      );
       log('lab', '篡改 Rayid tag → 意外解出 $uuid（不应发生）');
       return AttackResult(
-          title: '篡改 Rayid tag 1 比特',
-          defended: false,
-          verdict: t('GCM 未拒绝？！（不应发生）', 'GCM 未拒絕？！（不應發生）', 'GCM did not reject?! (unexpected)'));
+        title: '篡改 Rayid tag 1 比特',
+        defended: false,
+        verdict: t(
+          'GCM 未拒绝？！（不应发生）',
+          'GCM 未拒絕？！（不應發生）',
+          'GCM did not reject?! (unexpected)',
+        ),
+      );
     } on RayidError catch (e) {
       log('lab', '篡改 Rayid tag 1 比特 → GCM tag 校验失败，零明文输出');
       return AttackResult(
         title: '篡改 Rayid tag 1 比特',
         defended: true,
-        verdict: t('GCM 认证标签不通过，拒绝输出明文', 'GCM 認證標籤不通過，拒絕輸出明文', 'GCM tag verification failed — no plaintext output'),
+        verdict: t(
+          'GCM 认证标签不通过，拒绝输出明文',
+          'GCM 認證標籤不通過，拒絕輸出明文',
+          'GCM tag verification failed — no plaintext output',
+        ),
         serverDetail: e.toString(),
       );
     }
@@ -302,7 +373,9 @@ class WorkbenchController extends ChangeNotifier {
   Future<AttackResult> tamperBodyAttack() async {
     final r = lastReport!;
     final body = utf8.encode('{"demo":"tamper-probe"}');
-    final jwt = identity!.dpopSigner(config).sign(
+    final jwt = identity!
+        .dpopSigner(config)
+        .sign(
           htm: 'POST',
           htu: config.routeUrl(origin, 'profile'),
           body: body,
@@ -310,18 +383,29 @@ class WorkbenchController extends ChangeNotifier {
         );
     final tampered = List<int>.from(body);
     tampered[7] ^= 0x01;
-    final res = await _client()
-        .postProfile(token: r.token, jwt: jwt, body: tampered);
+    final res = await _client().postProfile(
+      token: r.token,
+      jwt: jwt,
+      body: tampered,
+    );
     _captureVerify(res.verify);
     final defended =
         res.status == 401 && res.body.contains('device_proof_invalid');
-    log('lab',
-        '篡改 body 1 字节 → HTTP ${res.status} · ${defended ? 'bht 不匹配拒绝' : '异常'}');
+    log(
+      'lab',
+      '篡改 body 1 字节 → HTTP ${res.status} · ${defended ? 'bht 不匹配拒绝' : '异常'}',
+    );
     notifyListeners();
     return AttackResult(
       title: '篡改 Body 1 字节（bht）',
       defended: defended,
-      verdict: defended ? t('bht = sha256(body) 不匹配，验签链拒绝', 'bht = sha256(body) 不匹配，驗簽鏈拒絕', 'bht = sha256(body) mismatch — chain rejected it') : t('意外结果', '意外結果', 'unexpected'),
+      verdict: defended
+          ? t(
+              'bht = sha256(body) 不匹配，验签链拒绝',
+              'bht = sha256(body) 不匹配，驗簽鏈拒絕',
+              'bht = sha256(body) mismatch — chain rejected it',
+            )
+          : t('意外结果', '意外結果', 'unexpected'),
       httpStatus: res.status,
       serverDetail: _lastServerStep('bht'),
     );
@@ -333,14 +417,20 @@ class WorkbenchController extends ChangeNotifier {
     _captureVerify(res.verify);
     final defended =
         res.status == 401 && res.body.contains('device_proof_invalid');
-    log('lab',
-        '仅盗用 Token（无 DPoP 证明）→ HTTP ${res.status} · ${defended ? '拒收' : '异常'}');
+    log(
+      'lab',
+      '仅盗用 Token（无 DPoP 证明）→ HTTP ${res.status} · ${defended ? '拒收' : '异常'}',
+    );
     notifyListeners();
     return AttackResult(
       title: '仅盗用 Token（Bearer Theft）',
       defended: defended,
       verdict: defended
-          ? t('缺少动态私钥签名（dpop 证明），服务端直接拒收', '缺少動態私鑰簽名（dpop 證明），伺服器直接拒收', 'missing dynamic signature (dpop proof) — server rejected')
+          ? t(
+              '缺少动态私钥签名（dpop 证明），服务端直接拒收',
+              '缺少動態私鑰簽名（dpop 證明），伺服器直接拒收',
+              'missing dynamic signature (dpop proof) — server rejected',
+            )
           : t('意外结果', '意外結果', 'unexpected'),
       httpStatus: res.status,
       serverDetail: _lastServerStep('DPoP 证明'),
@@ -361,8 +451,17 @@ class WorkbenchController extends ChangeNotifier {
     try {
       final codec = RayidCodec(config.aadBytes);
       final uuid = codec.open(
-          rayidB64: rayidText.trim(), key32: b64uDecode(keyText.trim()));
-      log('lab', t('手动解封成功 · uuid $uuid', '手動解封成功 · uuid $uuid', 'manual unseal OK · uuid $uuid'));
+        rayidB64: rayidText.trim(),
+        key32: b64uDecode(keyText.trim()),
+      );
+      log(
+        'lab',
+        t(
+          '手动解封成功 · uuid $uuid',
+          '手動解封成功 · uuid $uuid',
+          'manual unseal OK · uuid $uuid',
+        ),
+      );
       notifyListeners();
       return ManualOpenResult(true, uuid);
     } catch (e) {
@@ -378,16 +477,16 @@ class WorkbenchController extends ChangeNotifier {
     final id = identity;
     if (id == null) {
       return VaultDemo(
-          fileName: '-',
-          plainText: '',
-          blob: const <int>[],
-          reopenOk: false,
-          wrongNameFailed: false,
-          error: '请先执行一次全链路（需要设备身份）');
+        fileName: '-',
+        plainText: '',
+        blob: const <int>[],
+        reopenOk: false,
+        wrongNameFailed: false,
+        error: '请先执行一次全链路（需要设备身份）',
+      );
     }
     final fileName = 'device_${randomHex(8)}';
-    final plain =
-        buildDeviceFilePlain(fixed32(id.sigKeyPair.d), id.boxSk);
+    final plain = buildDeviceFilePlain(fixed32(id.sigKeyPair.d), id.boxSk);
     final blob = keystore!.sealFile(fileName, plain);
     var reopenOk = false;
     var wrongNameFailed = false;
@@ -403,8 +502,10 @@ class WorkbenchController extends ChangeNotifier {
     } catch (e) {
       error = e.toString();
     }
-    log('lab',
-        'Vault 演示 · $fileName · ${blob.length}B（nonce12+ct+tag16）· AAD=文件名 · 重开 $reopenOk / 改名失败 $wrongNameFailed');
+    log(
+      'lab',
+      'Vault 演示 · $fileName · ${blob.length}B（nonce12+ct+tag16）· AAD=文件名 · 重开 $reopenOk / 改名失败 $wrongNameFailed',
+    );
     notifyListeners();
     return VaultDemo(
       fileName: fileName,
@@ -419,5 +520,24 @@ class WorkbenchController extends ChangeNotifier {
   void clearLogs() {
     logs.clear();
     notifyListeners();
+  }
+
+  /// 会话级耗时统计：按步骤名聚合 次数/平均/最大（真实测量）。
+  List<({String name, int count, int avgUs, int maxUs})> stepStats() {
+    final acc = <String, List<int>>{};
+    for (final r in history) {
+      for (final s in r.steps) {
+        (acc[s.name] ??= <int>[]).add(s.durationUs);
+      }
+    }
+    return [
+      for (final e in acc.entries)
+        (
+          name: e.key,
+          count: e.value.length,
+          avgUs: e.value.reduce((a, b) => a + b) ~/ e.value.length,
+          maxUs: e.value.reduce((a, b) => a > b ? a : b),
+        ),
+    ];
   }
 }

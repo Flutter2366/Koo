@@ -15,6 +15,7 @@ Future<LoopReport> runFullLoopInBackground({
   required Uint8List qxBytes,
   required Uint8List qyBytes,
   required Uint8List boxSk,
+  String? templateOutPath,
 }) {
   return Isolate.run(() {
     final identity = KooDeviceIdentity.fromParts(
@@ -22,6 +23,6 @@ Future<LoopReport> runFullLoopInBackground({
       boxSk,
     );
     final client = KooClient(config: config, origin: origin);
-    return client.runFullLoop(identity: identity);
+    return client.runFullLoop(identity: identity, templateOutPath: templateOutPath);
   });
 }

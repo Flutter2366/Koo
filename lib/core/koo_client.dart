@@ -248,7 +248,10 @@ class KooClient {
         headers: headers);
   }
 
-  Future<LoopReport> runFullLoop({KooDeviceIdentity? identity}) async {
+  Future<LoopReport> runFullLoop({
+    KooDeviceIdentity? identity,
+    String? templateOutPath,
+  }) async {
     final sw = Stopwatch()..start();
     final traces = <StepTrace>[];
     final id = identity ?? KooDeviceIdentity.generate();
@@ -344,6 +347,26 @@ class KooClient {
     traces.add(StepTrace(t('模板 uuid 替换', '模板 uuid 替換', 'Template uuid substitution'),
         sw.elapsedMicroseconds - t0,
         note: '$count'));
+
+    // ⑩ 磁盘模板假配置（真实应用同款语义）：磁盘允许存在【只含占位 uuid】的
+    //    模板文件；真 uuid 是信封内的动态值，绝不落盘。写入后立即回读校验。
+    if (templateOutPath != null) {
+      final tf = File(templateOutPath);
+      tf.parent.createSync(recursive: true);
+      tf.writeAsStringSync(yaml);
+      final leaked = tf.readAsStringSync().contains(uuid);
+      traces.add(StepTrace(
+          t('磁盘模板假配置', '磁碟模板假配置', 'Disk template (fake config)'),
+          sw.elapsedMicroseconds - t0,
+          ok: !leaked,
+          note: leaked
+              ? t('检查失败：真 uuid 出现在磁盘！（不应发生）',
+                  '檢查失敗：真 uuid 出現在磁碟！（不應發生）',
+                  'CHECK FAILED: real uuid leaked to disk!')
+              : t('已写入模板（0 处真 uuid）· 磁盘只有占位符',
+                  '已寫入模板（0 處真 uuid）· 磁碟只有佔位符',
+                  'template written; 0 real uuid on disk')));
+    }
 
     return LoopReport(
       steps: traces,
