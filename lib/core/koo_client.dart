@@ -264,12 +264,16 @@ class KooClient {
     final sw = Stopwatch()..start();
     final traces = <StepTrace>[];
     final id = identity ?? KooDeviceIdentity.generate();
-    final signer = id.dpopSigner(config);
-
+    // v0.3：DPoP 私钥导入 CNG 句柄签名（句柄不可跨 Isolate，故在 loop 内导入；
+    // 原生不可用时原样返回纯 Dart 对，identical 判断决定是否需要 dispose）
+    final sigPair = es256ToNative(id.sigKeyPair);
+    final nativeSig = !identical(sigPair, id.sigKeyPair);
+    final signer = DpopSigner(config, sigPair);
+    try {
     // 1. 注册：绑定 JWK + box 公钥
     var t0 = sw.elapsedMicroseconds;
     final regRes = await sendRegister(<String, Object>{
-      'jwk': id.sigKeyPair.jwk(),
+      'jwk': sigPair.jwk(),
       'box': b64uEncode(id.boxPk),
     });
     if (regRes.status != 200) {
@@ -411,6 +415,9 @@ class KooClient {
       substitutionCount: count,
       totalUs: sw.elapsedMicroseconds,
     );
+    } finally {
+      if (nativeSig) sigPair.dispose();
+    }
   }
 
   static int templateUuidOccurrences(String yaml, String template) {

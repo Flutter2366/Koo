@@ -3,7 +3,16 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-/// crypto_core（C 原生层）FFI 绑定 v0.2。
+/// 原生组合函数返回 -2：共享密钥全零（对端公钥为低阶点）。
+/// 调用方（sealedbox.dart）负责映射为协议层的 SecretBoxError。
+class NativeZeroSharedError implements Exception {
+  NativeZeroSharedError(this.message);
+  final String message;
+  @override
+  String toString() => 'NativeZeroSharedError: $message';
+}
+
+/// crypto_core（C 原生层）FFI 绑定 v0.3。
 ///
 /// 加载策略（双路径）：
 /// 1. `DynamicLibrary.process()` —— release 主路径：符号连同 monocypher
@@ -12,8 +21,9 @@ import 'package:ffi/ffi.dart';
 ///    tester 进程不含 exe 内嵌符号，退回加载 build.ps1 的构建产物。
 ///
 /// 能力：安全分配（VirtualLock 锁页）/物理擦除/CNG 随机/SHA-256 +
-/// monocypher X25519·BLAKE2b·低阶点判定 + CNG AES-GCM。
-/// 路线图（v0.3+）：XSalsa20-Poly1305 secretbox 全原生、ES256 迁 CNG。
+/// monocypher X25519·BLAKE2b·Poly1305·低阶点判定 + CNG AES-GCM +
+/// XSalsa20-Poly1305 secretbox 与 crypto_box_seal 全合成 +
+/// ES256 CNG 句柄（d 导入后不可导出）。
 class CryptoCore {
   CryptoCore._();
 
@@ -32,6 +42,14 @@ class CryptoCore {
     'koo_shared_is_zero',
     'koo_aes_gcm_encrypt',
     'koo_aes_gcm_decrypt',
+    'koo_secretbox_seal',
+    'koo_secretbox_open',
+    'koo_sealedbox_seal',
+    'koo_sealedbox_open',
+    'koo_es256_import',
+    'koo_es256_pub',
+    'koo_es256_sign',
+    'koo_es256_free',
   ];
 
   /// 探测全部符号：缺一个就整体判不可用，
@@ -122,6 +140,43 @@ class CryptoCore {
       int Function(Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint8>,
           int, Pointer<Uint8>, int, Pointer<Uint8>, Pointer<Uint8>)>(
       'koo_aes_gcm_decrypt');
+
+  // ---- v0.3：secretbox / sealedbox 组合 / ES256 句柄 ----
+
+  static final _sbSealFn = _l.lookupFunction<
+      Int32 Function(Pointer<Uint8>, Pointer<Uint8>, Uint64, Pointer<Uint8>,
+          Pointer<Uint8>),
+      int Function(Pointer<Uint8>, Pointer<Uint8>, int, Pointer<Uint8>,
+          Pointer<Uint8>)>('koo_secretbox_seal');
+  static final _sbOpenFn = _l.lookupFunction<
+      Int32 Function(Pointer<Uint8>, Pointer<Uint8>, Uint64, Pointer<Uint8>,
+          Pointer<Uint8>),
+      int Function(Pointer<Uint8>, Pointer<Uint8>, int, Pointer<Uint8>,
+          Pointer<Uint8>)>('koo_secretbox_open');
+  static final _sbxSealFn = _l.lookupFunction<
+      Int32 Function(Pointer<Uint8>, Uint64, Pointer<Uint8>, Pointer<Uint8>,
+          Uint64),
+      int Function(Pointer<Uint8>, int, Pointer<Uint8>, Pointer<Uint8>,
+          int)>('koo_sealedbox_seal');
+  static final _sbxOpenFn = _l.lookupFunction<
+      Int32 Function(Pointer<Uint8>, Uint64, Pointer<Uint8>, Pointer<Uint8>,
+          Pointer<Uint8>, Uint64),
+      int Function(Pointer<Uint8>, int, Pointer<Uint8>, Pointer<Uint8>,
+          Pointer<Uint8>, int)>('koo_sealedbox_open');
+  static final _esImportFn = _l.lookupFunction<
+      Int64 Function(Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>,
+          Pointer<Uint64>),
+      int Function(Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>,
+          Pointer<Uint64>)>('koo_es256_import');
+  static final _esPubFn = _l.lookupFunction<
+      Int64 Function(Uint64, Pointer<Uint8>),
+      int Function(int, Pointer<Uint8>)>('koo_es256_pub');
+  static final _esSignFn = _l.lookupFunction<
+      Int64 Function(Uint64, Pointer<Uint8>, Uint64, Pointer<Uint8>),
+      int Function(int, Pointer<Uint8>, int, Pointer<Uint8>)>(
+      'koo_es256_sign');
+  static final _esFreeFn = _l.lookupFunction<Void Function(Uint64),
+      void Function(int)>('koo_es256_free');
 
   /// 原生安全分配 len 字节（VirtualLock 锁页，内存演示用，pair with secureFree）。
   static Pointer<Void> secureAlloc(int len) => _allocFn(len);
@@ -323,5 +378,200 @@ class CryptoCore {
       }
       calloc.free(t);
     }
+  }
+
+  // ---- v0.3 包装 ----
+
+  /// XSalsa20-Poly1305 secretbox 密封（tag 前置，libsodium 兼容）。
+  /// 中间量（子密钥/流/(poly key)）全部 C 内产生并擦除。
+  static Uint8List secretboxSeal({
+    required Uint8List msg,
+    required Uint8List nonce24,
+    required Uint8List key32,
+  }) {
+    if (nonce24.length != 24 || key32.length != 32) {
+      throw ArgumentError('nonce 必须 24B、key 必须 32B');
+    }
+    final m = msg.isEmpty ? nullptr : calloc<Uint8>(msg.length);
+    final n = calloc<Uint8>(24);
+    final k = calloc<Uint8>(32);
+    final out = calloc<Uint8>(16 + msg.length);
+    try {
+      if (msg.isNotEmpty) m.asTypedList(msg.length).setAll(0, msg);
+      n.asTypedList(24).setAll(0, nonce24);
+      k.asTypedList(32).setAll(0, key32);
+      final rc = _sbSealFn(out, m, msg.length, n, k);
+      if (rc != 0) throw StateError('koo_secretbox_seal failed: $rc');
+      return Uint8List.fromList(out.asTypedList(16 + msg.length));
+    } finally {
+      if (msg.isNotEmpty) _wipeFn(m, msg.length);
+      _wipeFn(n, 24);
+      _wipeFn(k, 32);
+      _wipeFn(out, 16 + msg.length);
+      if (msg.isNotEmpty) calloc.free(m);
+      calloc.free(n);
+      calloc.free(k);
+      calloc.free(out);
+    }
+  }
+
+  /// secretbox 解封（tag 前置）；MAC 校验失败返回 null。
+  static Uint8List? secretboxOpen({
+    required Uint8List boxed,
+    required Uint8List nonce24,
+    required Uint8List key32,
+  }) {
+    if (nonce24.length != 24 || key32.length != 32) {
+      throw ArgumentError('nonce 必须 24B、key 必须 32B');
+    }
+    if (boxed.length < 16) return null;
+    final b = calloc<Uint8>(boxed.length);
+    final n = calloc<Uint8>(24);
+    final k = calloc<Uint8>(32);
+    final out = calloc<Uint8>(boxed.length - 16);
+    try {
+      b.asTypedList(boxed.length).setAll(0, boxed);
+      n.asTypedList(24).setAll(0, nonce24);
+      k.asTypedList(32).setAll(0, key32);
+      final rc = _sbOpenFn(out, b, boxed.length, n, k);
+      if (rc != 0) return null;
+      return Uint8List.fromList(out.asTypedList(boxed.length - 16));
+    } finally {
+      _wipeFn(b, boxed.length);
+      _wipeFn(n, 24);
+      _wipeFn(k, 32);
+      _wipeFn(out, boxed.length - 16);
+      calloc.free(b);
+      calloc.free(n);
+      calloc.free(k);
+      calloc.free(out);
+    }
+  }
+
+  /// crypto_box_seal 全合成密封（esk/shared/key/nonce 全在 C 内产生并擦除）。
+  /// 返回 epk(32) || tag(16) || ct，总长 = msg.length + 48。
+  static Uint8List sealedboxSeal({
+    required Uint8List msg,
+    required Uint8List recipientPk32,
+  }) {
+    if (recipientPk32.length != 32) throw ArgumentError('公钥必须 32B');
+    final m = msg.isEmpty ? nullptr : calloc<Uint8>(msg.length);
+    final pk = calloc<Uint8>(32);
+    final out = calloc<Uint8>(msg.length + 48);
+    try {
+      if (msg.isNotEmpty) m.asTypedList(msg.length).setAll(0, msg);
+      pk.asTypedList(32).setAll(0, recipientPk32);
+      final rc = _sbxSealFn(m, msg.length, pk, out, msg.length + 48);
+      if (rc == -2) {
+        throw NativeZeroSharedError('all-zero shared secret (low-order peer key)');
+      }
+      if (rc != 0) throw StateError('koo_sealedbox_seal failed: $rc');
+      return Uint8List.fromList(out.asTypedList(msg.length + 48));
+    } finally {
+      if (msg.isNotEmpty) _wipeFn(m, msg.length);
+      _wipeFn(pk, 32);
+      _wipeFn(out, msg.length + 48);
+      if (msg.isNotEmpty) calloc.free(m);
+      calloc.free(pk);
+      calloc.free(out);
+    }
+  }
+
+  /// crypto_box_seal_open 全合成解封。
+  /// 返回码通过 [sealedboxOpenRaw]：0 成功 / -2 低阶点 / -3 MAC 失败。
+  static int sealedboxOpenRaw({
+    required Uint8List sealed,
+    required Uint8List sk32,
+    required Uint8List pk32,
+    required Pointer<Uint8> out,
+  }) {
+    if (sealed.length < 48) return -3;
+    if (sk32.length != 32 || pk32.length != 32) {
+      throw ArgumentError('密钥必须 32B');
+    }
+    final s = calloc<Uint8>(sealed.length);
+    final sk = calloc<Uint8>(32);
+    final pk = calloc<Uint8>(32);
+    try {
+      s.asTypedList(sealed.length).setAll(0, sealed);
+      sk.asTypedList(32).setAll(0, sk32);
+      pk.asTypedList(32).setAll(0, pk32);
+      return _sbxOpenFn(
+          s, sealed.length, sk, pk, out, sealed.length - 48);
+    } finally {
+      _wipeFn(s, sealed.length);
+      _wipeFn(sk, 32);
+      _wipeFn(pk, 32);
+      calloc.free(s);
+      calloc.free(sk);
+      calloc.free(pk);
+    }
+  }
+
+  /// ES256 私钥导入 CNG 句柄（d/qx/qy = 32B 大端）。
+  /// 句柄必须用 [es256Free] 释放；d 导入后不再提供导出接口。
+  static int es256Import({
+    required Uint8List d32,
+    required Uint8List qx32,
+    required Uint8List qy32,
+  }) {
+    if (d32.length != 32 || qx32.length != 32 || qy32.length != 32) {
+      throw ArgumentError('d/qx/qy 必须 32B');
+    }
+    final d = calloc<Uint8>(32);
+    final x = calloc<Uint8>(32);
+    final y = calloc<Uint8>(32);
+    final h = calloc<Uint64>();
+    try {
+      d.asTypedList(32).setAll(0, d32);
+      x.asTypedList(32).setAll(0, qx32);
+      y.asTypedList(32).setAll(0, qy32);
+      final r = _esImportFn(d, x, y, h);
+      if (r != 0) throw StateError('koo_es256_import failed: $r');
+      return h.value;
+    } finally {
+      _wipeFn(d, 32);
+      _wipeFn(x, 32);
+      _wipeFn(y, 32);
+      calloc.free(d);
+      calloc.free(x);
+      calloc.free(y);
+      calloc.free(h);
+    }
+  }
+
+  /// 导出公钥 xy64 = x(32B BE) || y(32B BE)（JWK 用，公钥无保密性）。
+  static Uint8List es256Pub(int handle) {
+    final o = calloc<Uint8>(64);
+    try {
+      final r = _esPubFn(handle, o);
+      if (r != 0) throw StateError('koo_es256_pub failed: $r');
+      return Uint8List.fromList(o.asTypedList(64));
+    } finally {
+      calloc.free(o);
+    }
+  }
+
+  /// CNG 签名：SHA-256(msg) → ECDSA → raw r||s 64B。
+  static Uint8List es256Sign(int handle, List<int> msg) {
+    final m = msg.isEmpty ? nullptr : calloc<Uint8>(msg.length);
+    final o = calloc<Uint8>(64);
+    try {
+      if (msg.isNotEmpty) m.asTypedList(msg.length).setAll(0, msg);
+      final r = _esSignFn(handle, m, msg.length, o);
+      if (r != 0) throw StateError('koo_es256_sign failed: $r');
+      return Uint8List.fromList(o.asTypedList(64));
+    } finally {
+      if (msg.isNotEmpty) _wipeFn(m, msg.length);
+      _wipeFn(o, 64);
+      if (msg.isNotEmpty) calloc.free(m);
+      calloc.free(o);
+    }
+  }
+
+  /// 释放 CNG 句柄（句柄不可跨 Isolate；在创建它的 isolate 里释放）。
+  static void es256Free(int handle) {
+    if (handle == 0) return;
+    _esFreeFn(handle);
   }
 }

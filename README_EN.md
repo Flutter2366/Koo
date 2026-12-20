@@ -136,8 +136,12 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
   **VirtualLock** page locking + SecureZeroMemory wipe; monocypher
   X25519/BLAKE2b (constant-time) + CNG AES-GCM / random / SHA-256;
   Dart fallback kept, native↔Dart parity tests run in CI
-- [ ] crypto_core v0.3: fully native XSalsa20-Poly1305 secretbox (keys flow
-  as native pointers; memory scan then always-zero) + ES256 via CNG
+- [x] crypto_core v0.3: fully native XSalsa20-Poly1305 **secretbox and
+  SealedBox composition** (esk/shared/boxkey/nonce intermediates are generated
+  and wiped inside C, byte-verified against libsodium) + ES256 via CNG key
+  handle (d non-exportable, signatures cross-verified with pointycastle)
+- [ ] crypto_core v0.4: long-lived key handles (box sk / DPoP d held as C
+  pointers end-to-end; memory scan then always-zero)
 - [ ] Bilingual whitepaper
 
 ## Releasing (maintainers)

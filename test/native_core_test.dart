@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:koo/core/b64url.dart';
 import 'package:koo/core/crypto_core_ffi.dart';
+import 'package:koo/core/es256.dart';
 import 'package:koo/core/rayid.dart';
 import 'package:koo/core/rand.dart';
 import 'package:koo/core/x25519.dart';
@@ -183,6 +185,111 @@ void main() {
       expect(CryptoCore.random(p.cast<Void>(), 32), isTrue);
       expect(buf.any((b) => b != 0), isTrue);
       CryptoCore.secureFree(p, 32);
+    }, skip: skipReason);
+  });
+
+  group('native secretbox（XSalsa20-Poly1305 全合成）', () {
+    test('libsodium 固定向量逐字节一致（tag 前置布局）', () {
+      final boxed = CryptoCore.secretboxSeal(
+          msg: hexBytes(secretboxMsgHex),
+          nonce24: hexBytes(secretboxNonceHex),
+          key32: hexBytes(secretboxKeyHex));
+      expect(boxed, hexBytes(secretboxBoxedHex));
+      final msg = CryptoCore.secretboxOpen(
+          boxed: hexBytes(secretboxBoxedHex),
+          nonce24: hexBytes(secretboxNonceHex),
+          key32: hexBytes(secretboxKeyHex));
+      expect(msg, hexBytes(secretboxMsgHex));
+    }, skip: skipReason);
+
+    test('随机往返（含空明文）+ 错 key/篡改必败', () {
+      for (final len in <int>[0, 1, 36, 100, 148]) {
+        final msg = rnd(len);
+        final n = rnd(24);
+        final k = rnd(32);
+        final boxed = CryptoCore.secretboxSeal(msg: msg, nonce24: n, key32: k);
+        expect(boxed.length, len + 16, reason: 'len $len');
+        expect(CryptoCore.secretboxOpen(boxed: boxed, nonce24: n, key32: k),
+            msg,
+            reason: 'len $len');
+      }
+      final n = rnd(24);
+      final k = rnd(32);
+      final boxed = CryptoCore.secretboxSeal(
+          msg: rnd(36), nonce24: n, key32: k);
+      expect(CryptoCore.secretboxOpen(boxed: boxed, nonce24: n, key32: rnd(32)),
+          isNull,
+          reason: 'wrong key must fail');
+      boxed[20] ^= 0x01;
+      expect(CryptoCore.secretboxOpen(boxed: boxed, nonce24: n, key32: k),
+          isNull,
+          reason: 'tampered ct must fail');
+    }, skip: skipReason);
+  });
+
+  group('native sealedbox（crypto_box_seal 全合成）', () {
+    test('可解 libsodium 密封盒向量 + 长度语义', () {
+      final sk = hexBytes(beforenmSkHex);
+      final pk = CryptoCore.x25519Base(sk);
+      final sealed = hexBytes(sealedBoxCtHex);
+      final out = calloc<Uint8>(sealed.length - 48);
+      try {
+        final rc = CryptoCore.sealedboxOpenRaw(
+            sealed: sealed, sk32: sk, pk32: pk, out: out);
+        expect(rc, 0);
+        expect(out.asTypedList(sealed.length - 48), hexBytes(sealedBoxMsgHex));
+      } finally {
+        calloc.free(out);
+      }
+    }, skip: skipReason);
+
+    test('native 往返（esk 在 C 内随机）+ 低阶对端公钥拒绝', () {
+      final sk = rnd(32);
+      final pk = CryptoCore.x25519Base(sk);
+      final msg = rnd(100);
+      final sealed = CryptoCore.sealedboxSeal(msg: msg, recipientPk32: pk);
+      expect(sealed.length, 148);
+      final out = calloc<Uint8>(sealed.length - 48);
+      try {
+        final rc = CryptoCore.sealedboxOpenRaw(
+            sealed: sealed, sk32: sk, pk32: pk, out: out);
+        expect(rc, 0);
+        expect(out.asTypedList(msg.length), msg);
+      } finally {
+        calloc.free(out);
+      }
+      // 全零公钥 = 低阶点 → rc -2 → NativeZeroSharedError
+      expect(
+        () => CryptoCore.sealedboxSeal(
+            msg: Uint8List(10), recipientPk32: Uint8List(32)),
+        throwsA(isA<NativeZeroSharedError>()),
+      );
+    }, skip: skipReason);
+  });
+
+  group('native ES256（CNG 句柄）', () {
+    test('导出公钥与 Dart 密钥对一致 + 签名可被 pointycastle 验证', () {
+      final kp = es256Generate();
+      final h = CryptoCore.es256Import(
+          d32: kp.dBytes, qx32: kp.qxBytes, qy32: kp.qyBytes);
+      addTearDown(() => CryptoCore.es256Free(h));
+      final xy = CryptoCore.es256Pub(h);
+      expect(xy.sublist(0, 32), kp.qxBytes);
+      expect(xy.sublist(32, 64), kp.qyBytes);
+
+      final msg = utf8.encode('koo dpop native probe');
+      final sig = CryptoCore.es256Sign(h, msg);
+      expect(sig.length, 64);
+      expect(es256Verify(kp.publicKey, msg, sig), isTrue);
+      final bad = Uint8List.fromList(sig);
+      bad[10] ^= 0x01;
+      expect(es256Verify(kp.publicKey, msg, bad), isFalse);
+      // 换消息必败
+      expect(es256Verify(kp.publicKey, utf8.encode('other'), sig), isFalse);
+      // 空消息边界（sha256(b'')）
+      final sig0 = CryptoCore.es256Sign(h, <int>[]);
+      expect(sig0.length, 64);
+      expect(es256Verify(kp.publicKey, <int>[], sig0), isTrue);
     }, skip: skipReason);
   });
 }

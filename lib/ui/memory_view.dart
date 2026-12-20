@@ -95,10 +95,22 @@ class _MemoryViewState extends State<MemoryView> {
           tag16: tag);
       final okRoundtrip =
           pt != null && utf8.decode(pt) == 'fnf-bench';
+      // v0.3：sealedbox 全合成（esk/shared/key/nonce 全在 C 内）往返，
+      // 明文收进锁页缓冲再物理擦除
+      final sealed = CryptoCore.sealedboxSeal(
+          msg: Uint8List.fromList(utf8.encode('fnf-bench')),
+          recipientPk32: pk);
+      final sbLen = sealed.length - 48;
+      final sbBuf = CryptoCore.secureAlloc(sbLen);
+      final sbRc = CryptoCore.sealedboxOpenRaw(
+          sealed: sealed, sk32: sk, pk32: pk, out: sbBuf.cast<Uint8>());
+      final okSb = sbRc == 0 &&
+          utf8.decode(sbBuf.cast<Uint8>().asTypedList(sbLen)) == 'fnf-bench';
+      CryptoCore.secureFree(sbBuf, sbLen);
       primitives = t(
-        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'}',
-        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'}',
-        'x25519/blake2b ✓ · aes-gcm roundtrip ${okRoundtrip ? '✓' : '✗'}',
+        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'} · sealedbox 往返 ${okSb ? '✓' : '✗'}',
+        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'} · sealedbox 往返 ${okSb ? '✓' : '✗'}',
+        'x25519/blake2b ✓ · aes-gcm roundtrip ${okRoundtrip ? '✓' : '✗'} · sealedbox roundtrip ${okSb ? '✓' : '✗'}',
       );
     } catch (e) {
       primitives = t('原语演练失败: $e', '原語演練失敗: $e', 'primitive demo failed: $e');
@@ -387,10 +399,12 @@ class _MemoryViewState extends State<MemoryView> {
                       ),
                   const SizedBox(height: 10),
                   Text(
-                    '诚实边界：Dart 托管堆无法主动擦除旧副本（GC 随时复制对象），'
-                    '命中即为真实残留证据；「约定不落盘 + 用后 fillRange(0)」已是'
-                    '纯 Dart 层能做到的上限。物理级零残留（密钥全程 C 指针 + '
-                    'SecureZeroMemory，扫描恒 0 命中）属于 crypto_core.dll 升级路线。',
+                    '诚实边界：v0.3 起全部运算中间量（临时 esk / 共享密钥 / box key / '
+                    'nonce / 流与 poly key / DPoP 私钥）已在 C 层产生并用 '
+                    'SecureZeroMemory 擦除、不出 C；长期 box 私钥仍以 Dart 缓冲每次'
+                    '传入，托管堆旧副本（GC 随时复制）无法主动擦除——命中即为真实'
+                    '残留证据，不编造 0 命中。长期密钥句柄化（扫描恒 0 命中）属于 '
+                    'v0.4 路线。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.5,

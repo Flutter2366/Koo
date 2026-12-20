@@ -4,21 +4,41 @@ import 'dart:typed_data';
 import 'package:pointycastle/export.dart';
 
 import 'b64url.dart';
+import 'crypto_core_ffi.dart';
 
 /// ES256 = ECDSA P-256 + SHA-256，签名输出为 raw r||s 64 字节（非 DER）。
+///
+/// v0.3 原生路径：[es256ToNative] 把私钥导入 CNG 句柄（d 不可导出），
+/// [es256Sign] 走 CNG SHA-256 + ECDSA；句柄不可跨 Isolate，
+/// 须在创建它的 isolate 用 [Es256KeyPair.dispose] 释放。
+/// 纯 Dart 路径（pointycastle）保留为回退与跨 Isolate 传递载体。
 final ECDomainParameters _domain = ECDomainParameters('prime256v1');
 
 class Es256KeyPair {
-  Es256KeyPair._(this.d, this.q);
+  Es256KeyPair._(this.d, this.q, {int nativeHandle = 0})
+      : _handle = nativeHandle;
+
+  Es256KeyPair._native(int handle, ECPoint q)
+      : this._(BigInt.zero, q, nativeHandle: handle);
 
   final BigInt d;
   final ECPoint q;
+
+  /// 非 0 = CNG 句柄（此时 d 恒为零、不可导出）；0 = 纯 Dart。
+  final int _handle;
+
+  bool get isNative => _handle != 0;
 
   ECPrivateKey get privateKey => ECPrivateKey(d, _domain);
   ECPublicKey get publicKey => ECPublicKey(q, _domain);
 
   static Es256KeyPair fromParts(BigInt d, ECPoint q) =>
       Es256KeyPair._(d, q);
+
+  /// 释放原生句柄（纯 Dart 对是 no-op）。句柄不可跨 Isolate。
+  void dispose() {
+    if (_handle != 0) CryptoCore.es256Free(_handle);
+  }
 
   /// JWK 公钥（成员顺序与参考实现一致：crv, kty, x, y）。
   Map<String, String> jwk() => {
@@ -28,7 +48,7 @@ class Es256KeyPair {
         'y': b64uEncode(fixed32(q.y!.toBigInteger()!)),
       };
 
-  /// 身份材料（可跨 Isolate 传递）。
+  /// 身份材料（可跨 Isolate 传递；原生句柄对上 d 恒为零，无意义）。
   Uint8List get dBytes => fixed32(d);
   Uint8List get qxBytes => fixed32(q.x!.toBigInteger()!);
   Uint8List get qyBytes => fixed32(q.y!.toBigInteger()!);
@@ -99,7 +119,21 @@ ECPublicKey es256PubFromJwk(Map<String, dynamic> jwk) {
   return ECPublicKey(_domain.curve.createPoint(x, y), _domain);
 }
 
+/// 把私钥导入 CNG 句柄，返回原生句柄对（原对不变，调用方应停止使用其 d）。
+/// 原生不可用或已是原生对时原样返回。签名/DPoP 循环结束必须 [Es256KeyPair.dispose]。
+Es256KeyPair es256ToNative(Es256KeyPair kp) {
+  if (!CryptoCore.available || kp.isNative) return kp;
+  final handle = CryptoCore.es256Import(
+      d32: kp.dBytes, qx32: kp.qxBytes, qy32: kp.qyBytes);
+  return Es256KeyPair._native(handle, kp.q);
+}
+
 Uint8List es256Sign(Es256KeyPair kp, List<int> msg) {
+  if (kp.isNative) return CryptoCore.es256Sign(kp._handle, msg);
+  return _dartSign(kp, msg);
+}
+
+Uint8List _dartSign(Es256KeyPair kp, List<int> msg) {
   final signer = ECDSASigner(SHA256Digest(), HMac(SHA256Digest(), 64));
   signer.init(
       true,

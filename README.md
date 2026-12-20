@@ -19,10 +19,14 @@
 ## 特性一览
 
 ### 算法链（1:1 参考实现语义 · 原生优先，Dart 回退）
-- **crypto_core v0.2（C 原生层，编译进 exe）**：X25519/BLAKE2b 走 **monocypher**（恒定时间），
-  AES-256-GCM 走 **CNG BCrypt**，随机数/SHA-256 走 CNG；安全内存 VirtualAlloc +
-  **VirtualLock 锁页** + SecureZeroMemory 物理擦除。原生不可用时自动回退纯 Dart
-  （X25519/SealedBox/AES-GCM 均有逐字节对齐的 Dart 实现），两条路径由 CI 对拍保证一致
+- **crypto_core v0.3（C 原生层，编译进 exe）**：X25519/BLAKE2b/Poly1305 走 **monocypher**（恒定时间），
+  AES-256-GCM / ES256 走 **CNG BCrypt**，随机数/SHA-256 走 CNG；安全内存 VirtualAlloc +
+  **VirtualLock 锁页** + SecureZeroMemory 物理擦除。
+  **XSalsa20-Poly1305 secretbox 与 SealedBox 全合成**（Salsa20/HSalsa20 自实现）：
+  esk/shared/boxkey/nonce 等运算中间量全部在 C 内产生并擦除，不出 C；
+  DPoP 私钥经 `es256ToNative` 导入 CNG 句柄签名（d 不可导出）。
+  原生不可用时自动回退纯 Dart（各原语均有逐字节对齐的 Dart 实现），
+  两条路径由 CI 对拍保证一致
 - **DPoP 签名**：ES256（P-256，raw r||s 64B 签名）· claims `htm/htu/iat/jti(24B)/bht/ath`
 - **SealedBox 信封**：libsodium 兼容 `crypto_box_seal`（X25519 + XSalsa20-Poly1305，逐字节互验）
 - **Rayid 剥离**：12B nonce + 36B ct(ASCII uuid) + 16B tag 的 AES-256-GCM，
@@ -145,8 +149,11 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 - [x] crypto_core v0.2 C 核心（编译进 exe）：VirtualAlloc + **VirtualLock 锁页** +
   SecureZeroMemory 物理擦除；monocypher X25519/BLAKE2b（恒定时间）+ CNG AES-GCM
   + CNG 随机/SHA-256；Dart 实现保留为回退路径，native↔Dart 对拍测试进 CI
-- [ ] crypto_core v0.3：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
-  届时内存自检恒 0 命中）+ ES256 迁 CNG
+- [x] crypto_core v0.3：XSalsa20-Poly1305 **secretbox 与 SealedBox 全合成原生**
+  （esk/shared/boxkey/nonce 运算中间量全部 C 内产生并擦除，与 libsodium 逐字节互验）
+  + ES256 迁 CNG 句柄（d 不可导出，签名经 pointycastle 交叉验证）
+- [ ] crypto_core v0.4：长期密钥句柄化（box sk / DPoP d 全程 C 指针持有，
+  届时内存自检恒 0 命中）
 - [ ] 中英双语白皮书
 
 ## 发布流程（维护者）

@@ -23,10 +23,11 @@
 │  ES256 / DPoP JWT / X25519 + XSalsa20-Poly / SealedBox       │
 │  AES-GCM / Rayid / Vault(模拟 Keystore) / wipe 清零          │
 ├─────────────────────────────────────────────────────────────┤
-│  C 原生层 crypto_core v0.2（编译进 exe，无独立 DLL）          │
+│  C 原生层 crypto_core v0.3（编译进 exe，无独立 DLL）          │
 │  VirtualAlloc+VirtualLock 锁页 · SecureZeroMemory 擦除        │
-│  monocypher：X25519 / BLAKE2b（恒定时间）                     │
-│  CNG：AES-GCM / 随机数 / SHA-256                              │
+│  monocypher：X25519 / BLAKE2b / Poly1305（恒定时间）          │
+│  CNG：AES-GCM / ES256 句柄 / 随机数 / SHA-256                 │
+│  secretbox 全原生 + SealedBox 全合成（中间量不出 C）          │
 │  （原生不可用时自动回退上层 Dart 实现，对拍测试进 CI）         │
 └─────────────────────────────────────────────────────────────┘
               零落盘：两侧全程内存态，用后即清
@@ -81,21 +82,27 @@ honeypot_public_hosts, honeypot_public_paths}` → `routing{key}`
 
 ## 3. 加密栈（原生优先，Dart 回退）
 
-### 3.1 C 原生层 crypto_core v0.2（编译进 Koo.exe）
+### 3.1 C 原生层 crypto_core v0.3（编译进 Koo.exe）
 
 | 能力 | 实现 | 说明 |
 |---|---|---|
-| X25519 / BLAKE2b | monocypher（公有领域，恒定时间） | 替换 Dart BigInt 非恒定时间实现 |
+| X25519 / BLAKE2b / Poly1305 | monocypher（公有领域，恒定时间） | 替换 Dart BigInt 非恒定时间实现 |
 | AES-256-GCM | CNG BCrypt（`BCRYPT_CHAIN_MODE_GCM`） | nonce/AAD 任意长度，tag 16B |
+| secretbox 全原生 | Salsa20/HSalsa20（自实现）+ monocypher Poly1305 | `crypto_secretbox` 逐字节互验（流偏移：消息前 32B 对应 block0 后半） |
+| SealedBox 全合成 | CNG 随机 esk → X25519 → HSalsa20 → BLAKE2b → secretbox | esk/shared/boxkey/nonce 中间量全部 C 内产生并擦除，不出 C |
+| ES256 | CNG `BCRYPT_ECDSA_P256` 句柄 | d 导入后不可导出；导入校验 d↔Q 一致性；实测签名输出 raw r‖s 64B（保留 DER 解析防御分支） |
 | 随机数 / SHA-256 | CNG（`BCryptGenRandom` / BCryptHash） | 系统首选 RNG |
 | 安全内存 | `VirtualAlloc` + **`VirtualLock` 锁页** + `SecureZeroMemory` + `VirtualUnlock` | 锁页 best-effort（工作集配额不足时放弃锁但保留擦除） |
 
 加载策略（`lib/core/crypto_core_ffi.dart`）：release 主路径 `DynamicLibrary.process()`
 （符号编译进 exe，见 `windows/runner/CMakeLists.txt`）；flutter test 场景退回
 `DynamicLibrary.open('crypto_core.dll')`（`windows/crypto_core/build.ps1` 构建产物）。
-原生不可用时 SealedBox/Rayid 自动走 3.2 的纯 Dart 路径；
-`test/native_core_test.dart` 用 RFC 7748 向量 + pycryptodome 向量 + 随机对拍
-保证两条路径逐字节一致。
+原生不可用时 SealedBox/Rayid/secretbox/ES256 自动走 3.2 的纯 Dart 路径；
+`test/native_core_test.dart` 用 RFC 7748 / libsodium / pycryptodome 向量 +
+随机对拍 + pointycastle 交叉验签保证两条路径逐字节一致。
+
+诚实边界：运算中间量已全 C（扫描不可见）；长期 box sk 仍以 Dart 缓冲每次传入
+（GC 旧副本无法擦除）；长期密钥句柄化属于 v0.4。
 
 ### 3.2 纯 Dart 回退栈
 
@@ -141,8 +148,10 @@ profile-format == 3? ──否→ 426 client_update_required
    真实扫描诚实呈现命中（与零落盘原则形成闭环自证）
 2. **C 核心 v0.2**（已交付）：VirtualLock 锁页安全内存 + monocypher X25519/BLAKE2b +
    CNG AES-GCM/随机/SHA-256，编译进 exe，原生↔Dart 对拍进 CI
-3. **C 核心 v0.3**：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
-   届时内存自检恒 0 命中）+ ES256 迁 CNG（DER→raw r||s 转换层）
+3. **C 核心 v0.3**（已交付）：secretbox / SealedBox 全合成原生（中间量不出 C）+
+   ES256 迁 CNG 句柄（d 不可导出）
+4. **C 核心 v0.4**：长期密钥句柄化（box sk / DPoP d 全程 C 指针持有，
+   内存自检恒 0 命中）
 
 （本项目定位为回环模拟服务端的教学工作台，不接真实服务器，故无「真实只读模式」项。）
 

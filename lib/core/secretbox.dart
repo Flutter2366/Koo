@@ -1,11 +1,16 @@
 import 'dart:typed_data';
 
+import 'crypto_core_ffi.dart';
 import 'salsa.dart';
 import 'poly1305.dart';
 import 'wipe.dart';
 
 /// XSalsa20-Poly1305 secretbox（对齐 libsodium crypto_secretbox：
 /// 输出布局 = tag(16) || ciphertext，poly key = keystream 前 32B）。
+///
+/// 原生优先：整个密封/解封在 crypto_core 内完成（子密钥/流/poly key
+/// 全部 C 内产生并擦除，不出 C），不可用时回退纯 Dart；两条路径由
+/// native_core_test 对拍保证逐字节一致。
 class SecretBoxError implements Exception {
   SecretBoxError(this.message);
   final String message;
@@ -14,6 +19,23 @@ class SecretBoxError implements Exception {
 }
 
 Uint8List secretboxSeal(Uint8List msg, Uint8List nonce24, Uint8List key32) {
+  if (CryptoCore.available) {
+    return CryptoCore.secretboxSeal(msg: msg, nonce24: nonce24, key32: key32);
+  }
+  return _dartSeal(msg, nonce24, key32);
+}
+
+Uint8List secretboxOpen(Uint8List boxed, Uint8List nonce24, Uint8List key32) {
+  if (CryptoCore.available) {
+    final msg = CryptoCore.secretboxOpen(
+        boxed: boxed, nonce24: nonce24, key32: key32);
+    if (msg == null) throw SecretBoxError('mac verification failed');
+    return msg;
+  }
+  return _dartOpen(boxed, nonce24, key32);
+}
+
+Uint8List _dartSeal(Uint8List msg, Uint8List nonce24, Uint8List key32) {
   final sub = hsalsa20(
       key32, Uint8List.sublistView(nonce24, 0, 16));
   final ks = salsa20Keystream(
@@ -30,7 +52,7 @@ Uint8List secretboxSeal(Uint8List msg, Uint8List nonce24, Uint8List key32) {
   return out;
 }
 
-Uint8List secretboxOpen(Uint8List boxed, Uint8List nonce24, Uint8List key32) {
+Uint8List _dartOpen(Uint8List boxed, Uint8List nonce24, Uint8List key32) {
   if (boxed.length < 16) {
     throw SecretBoxError('boxed too short');
   }
