@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# C 原生层构建产物
+native/crypto_core/build/
