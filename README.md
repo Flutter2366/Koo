@@ -19,12 +19,14 @@
 ## 特性一览
 
 ### 算法链（1:1 参考实现语义 · 原生优先，Dart 回退）
-- **crypto_core v0.3（C 原生层，编译进 exe）**：X25519/BLAKE2b/Poly1305 走 **monocypher**（恒定时间），
+- **crypto_core v0.4（C 原生层，编译进 exe）**：X25519/BLAKE2b/Poly1305 走 **monocypher**（恒定时间），
   AES-256-GCM / ES256 走 **CNG BCrypt**，随机数/SHA-256 走 CNG；安全内存 VirtualAlloc +
   **VirtualLock 锁页** + SecureZeroMemory 物理擦除。
-  **XSalsa20-Poly1305 secretbox 与 SealedBox 全合成**（Salsa20/HSalsa20 自实现）：
-  esk/shared/boxkey/nonce 等运算中间量全部在 C 内产生并擦除，不出 C；
-  DPoP 私钥经 `es256ToNative` 导入 CNG 句柄签名（d 不可导出）。
+  **XSalsa20-Poly1305 secretbox 与 SealedBox 全合成**：esk/shared/boxkey/nonce 中间量
+  全部在 C 内产生并擦除，不出 C。
+  **v0.4 长期密钥句柄化**：DPoP d 由 CNG **直接生成**（d 从不诞生于任何堆）、
+  box sk 存于 C 缓冲 keybox（`koo_keybox_keygen`，sk 永不进 Dart 堆）——
+  密钥类明文内存自检**恒 0 命中**；ES256 验签走 CNG（公钥导入 + BCryptVerifySignature）。
   原生不可用时自动回退纯 Dart（各原语均有逐字节对齐的 Dart 实现），
   两条路径由 CI 对拍保证一致
 - **DPoP 签名**：ES256（P-256，raw r||s 64B 签名）· claims `htm/htu/iat/jti(24B)/bht/ath`
@@ -95,8 +97,9 @@ Koo.exe                     # 客户端工作台：六视图 + F5 一键全链�
 ①流程链路（重放动画/单步）②字节解剖（可点切片+HEX/SHA-256）③服务端视角
 ④红蓝对抗台（重放/篡改×2/盗用 + 手动解封试验台 + Vault 信封演示）
 **⑤内存演示**（VirtualQueryEx + ReadProcessMemory 自检进程内存中
-uuid/私钥/token 明文残留——真实扫描、诚实呈现命中，纯 Dart 托管堆无法保证
-零副本，物理级零残留属 C 核心路线）⑥运行日志
+uuid/私钥/token 明文残留——真实扫描、诚实呈现命中。v0.4 起密钥类明文
+（DPoP d / box sk）全程 C 缓冲、**恒 0 命中**；uuid/token 为报告数据仍在
+Dart 堆流转，命中即真实证据，不编造 0 命中）⑥运行日志
 
 ## 测试策略
 
@@ -152,8 +155,9 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 - [x] crypto_core v0.3：XSalsa20-Poly1305 **secretbox 与 SealedBox 全合成原生**
   （esk/shared/boxkey/nonce 运算中间量全部 C 内产生并擦除，与 libsodium 逐字节互验）
   + ES256 迁 CNG 句柄（d 不可导出，签名经 pointycastle 交叉验证）
-- [ ] crypto_core v0.4：长期密钥句柄化（box sk / DPoP d 全程 C 指针持有，
-  届时内存自检恒 0 命中）
+- [x] crypto_core v0.4：**长期密钥句柄化**——DPoP d 由 CNG 直接生成（d 从不诞生）、
+  box sk 存 C 缓冲 keybox（解封走 `koo_sealedbox_open_h`），密钥类明文内存自检恒 0 命中；
+  ES256 验签迁 CNG（公钥导入 + BCryptVerifySignature）
 - [x] 中英双语白皮书（[ARCHITECTURE.md](ARCHITECTURE.md) / [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md)）
 
 ## 发布流程（维护者）

@@ -20,12 +20,27 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
+      # 构建 crypto_core.dll：让原生对拍测试（native_core_test）在发布流水线真实执行
+      - name: Build crypto_core.dll
+        run: powershell -ExecutionPolicy Bypass -File windows/crypto_core/build.ps1
       - run: flutter test
       - run: flutter build windows --release
       - name: Pack zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Koo-${{ github.ref_name }}-win-x64.zip
+      - name: SHA256 checksums
+        shell: pwsh
+        run: |
+          $h = Get-FileHash "Koo-${{ github.ref_name }}-win-x64.zip" -Algorithm SHA256
+          "$($h.Hash.ToLower())  Koo-${{ github.ref_name }}-win-x64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      # annotated tag 的消息直接作为 Release 说明（不再留空）
+      - name: Extract tag message as release body
+        shell: pwsh
+        run: git tag -l "${{ github.ref_name }}" --format='%(contents)' | Out-File -Encoding utf8 release_body.txt
       - name: Upload to release
         uses: softprops/action-gh-release@v3
         with:
-          files: koo-*.zip
+          body_path: release_body.txt
+          files: |
+            koo-*.zip
+            SHA256SUMS.txt

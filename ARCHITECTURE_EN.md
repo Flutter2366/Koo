@@ -26,12 +26,14 @@
 │  ES256 / DPoP JWT / X25519 + XSalsa20-Poly / SealedBox               │
 │  AES-GCM / Rayid / Vault (simulated Keystore) / wipe                 │
 ├──────────────────────────────────────────────────────────────────────┤
-│  C native layer crypto_core v0.3 (compiled into the exe, no DLL)     │
+│  C native layer crypto_core v0.4 (compiled into the exe, no DLL)     │
 │  VirtualAlloc + VirtualLock · SecureZeroMemory wipe                  │
 │  monocypher: X25519 / BLAKE2b / Poly1305 (constant-time)             │
-│  CNG: AES-GCM / ES256 key handle / random / SHA-256                  │
+│  CNG: AES-GCM / ES256 generate·sign·verify / random / SHA-256        │
 │  Fully native secretbox + SealedBox composition (intermediates       │
 │    never leave C)                                                    │
+│  keybox: box sk held in a C buffer; DPoP d generated inside CNG      │
+│    (never born anywhere)                                             │
 │  (falls back to the Dart implementations above when unavailable;     │
 │   native↔Dart parity tests run in CI)                                │
 └──────────────────────────────────────────────────────────────────────┘
@@ -105,7 +107,7 @@ response**). Domains look like
 
 ## 3. Crypto Stack (native-first, Dart fallback)
 
-### 3.1 C native layer crypto_core v0.3 (compiled into Koo.exe)
+### 3.1 C native layer crypto_core v0.4 (compiled into Koo.exe)
 
 | Capability | Implementation | Notes |
 |---|---|---|
@@ -113,7 +115,10 @@ response**). Domains look like
 | AES-256-GCM | CNG BCrypt (`BCRYPT_CHAIN_MODE_GCM`) | arbitrary nonce/AAD lengths, 16B tag |
 | Fully native secretbox | Salsa20/HSalsa20 (in-house) + monocypher Poly1305 | byte-verified against `crypto_secretbox` (message offset = second half of keystream block 0) |
 | SealedBox composition | CNG-random esk → X25519 → HSalsa20 → BLAKE2b → secretbox | esk/shared/box key/nonce intermediates generated and wiped inside C |
-| ES256 | CNG `BCRYPT_ECDSA_P256` key handle | d non-exportable after import; import validates d↔Q consistency; observed output is raw r‖s 64B (DER-parsing defensive branch retained) |
+| ES256 generation | CNG `BCryptGenerateKeyPair` (dwLength = 256 bits) | **d is never born anywhere**; only the public key is exportable |
+| ES256 signing | CNG key handle (import validates d↔Q consistency) | observed output is raw r‖s 64B (DER-parsing defensive branch retained) |
+| ES256 verification | public-key blob import + `BCryptVerifySignature` | symmetric server-side path, cross-verified with pointycastle |
+| keybox handle box | box sk held in a C buffer (`koo_keybox_keygen/import`) | open via `koo_sealedbox_open_h`; sk never enters the Dart heap (`koo_keybox_sk` is the vault-demo escape hatch) |
 | Random / SHA-256 | CNG (`BCryptGenRandom` / BCryptHash) | system-preferred RNG |
 | Secure memory | `VirtualAlloc` + **`VirtualLock`** + `SecureZeroMemory` + `VirtualUnlock` | page-aligned; locking is best-effort (lock may be dropped under working-set quota pressure, wiping is not) |
 
@@ -127,10 +132,11 @@ Rayid / secretbox / ES256 automatically fall back to the pure Dart stack in
 both paths via RFC 7748 / libsodium / pycryptodome vectors, random-input
 cross-checks, and pointycastle cross-verification.
 
-Honest boundary: all per-operation intermediates now live and die in C
-(invisible to the memory scanner). The long-lived box private key is still
-passed in as a Dart buffer per call (GC copies cannot be wiped); long-lived
-key handles are v0.4.
+Honest boundary (v0.4): key-material plaintext (DPoP d / box sk) lives in C
+buffers end-to-end and is always 0-hit in the memory scanner; uuid/token are
+report data and still flow through the Dart heap (hits are real evidence,
+never faked); the keybox `koo_keybox_sk` export is used only by the vault
+envelope demo.
 
 ### 3.2 Pure Dart fallback stack
 
@@ -183,8 +189,10 @@ regenerated randomly per server start.
 3. **C core v0.3** (delivered): fully native secretbox / SealedBox
    composition (intermediates never leave C) + ES256 moved to a CNG key
    handle (d non-exportable)
-4. **C core v0.4**: long-lived key handles (box sk / DPoP d held as C
-   pointers end-to-end; memory scan then always-zero)
+4. **C core v0.4** (delivered): long-lived key handles — box sk held in a
+   C-side keybox, DPoP d generated inside CNG (never born anywhere); key
+   plaintext is always 0-hit in the memory scanner; ES256 verification moved
+   to CNG
 
 Delivered: red/blue attack one-click lab (replay / Rayid-tag tamper / body
 bht tamper / bearer theft), Vault simulated Keystore envelope (AAD bound to

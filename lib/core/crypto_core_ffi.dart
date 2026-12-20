@@ -50,6 +50,13 @@ class CryptoCore {
     'koo_es256_pub',
     'koo_es256_sign',
     'koo_es256_free',
+    'koo_es256_generate',
+    'koo_es256_verify',
+    'koo_keybox_keygen',
+    'koo_keybox_import',
+    'koo_keybox_sk',
+    'koo_keybox_free',
+    'koo_sealedbox_open_h',
   ];
 
   /// 探测全部符号：缺一个就整体判不可用，
@@ -177,6 +184,29 @@ class CryptoCore {
       'koo_es256_sign');
   static final _esFreeFn = _l.lookupFunction<Void Function(Uint64),
       void Function(int)>('koo_es256_free');
+  static final _esGenFn = _l.lookupFunction<
+      Int64 Function(Pointer<Uint64>, Pointer<Uint8>),
+      int Function(Pointer<Uint64>, Pointer<Uint8>)>('koo_es256_generate');
+  static final _esVerifyFn = _l.lookupFunction<
+      Int64 Function(Pointer<Uint8>, Pointer<Uint8>, Uint64, Pointer<Uint8>),
+      int Function(Pointer<Uint8>, Pointer<Uint8>, int,
+          Pointer<Uint8>)>('koo_es256_verify');
+  static final _kbKeygenFn = _l.lookupFunction<
+      Int64 Function(Pointer<Uint64>, Pointer<Uint8>),
+      int Function(Pointer<Uint64>, Pointer<Uint8>)>('koo_keybox_keygen');
+  static final _kbImportFn = _l.lookupFunction<
+      Int64 Function(Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint64>),
+      int Function(Pointer<Uint8>, Pointer<Uint8>,
+          Pointer<Uint64>)>('koo_keybox_import');
+  static final _kbSkFn = _l.lookupFunction<
+      Int64 Function(Uint64, Pointer<Uint8>),
+      int Function(int, Pointer<Uint8>)>('koo_keybox_sk');
+  static final _kbFreeFn = _l.lookupFunction<Void Function(Uint64),
+      void Function(int)>('koo_keybox_free');
+  static final _sbxOpenHFn = _l.lookupFunction<
+      Int32 Function(Pointer<Uint8>, Uint64, Uint64, Pointer<Uint8>, Uint64),
+      int Function(Pointer<Uint8>, int, int, Pointer<Uint8>,
+          int)>('koo_sealedbox_open_h');
 
   /// 原生安全分配 len 字节（VirtualLock 锁页，内存演示用，pair with secureFree）。
   static Pointer<Void> secureAlloc(int len) => _allocFn(len);
@@ -573,5 +603,132 @@ class CryptoCore {
   static void es256Free(int handle) {
     if (handle == 0) return;
     _esFreeFn(handle);
+  }
+
+  // ---- v0.4：ES256 生成/验签 + keybox 句柄箱 ----
+
+  /// CNG 生成 P-256 密钥对：d 从不诞生于任何堆。返回 (句柄, x||y 64B)。
+  static (int, Uint8List) es256Generate() {
+    final h = calloc<Uint64>();
+    final xy = calloc<Uint8>(64);
+    try {
+      final r = _esGenFn(h, xy);
+      if (r != 0) throw StateError('koo_es256_generate failed: $r');
+      return (h.value, Uint8List.fromList(xy.asTypedList(64)));
+    } finally {
+      calloc.free(h);
+      calloc.free(xy);
+    }
+  }
+
+  /// CNG 验签：xy64 = x||y（32B BE），sig64 = raw r||s。true = 通过。
+  static bool es256Verify({
+    required Uint8List xy64,
+    required List<int> msg,
+    required Uint8List sig64,
+  }) {
+    if (xy64.length != 64 || sig64.length != 64) {
+      throw ArgumentError('xy/sig 必须 64B');
+    }
+    final m = msg.isEmpty ? nullptr : calloc<Uint8>(msg.length);
+    final x = calloc<Uint8>(64);
+    final s = calloc<Uint8>(64);
+    try {
+      if (msg.isNotEmpty) m.asTypedList(msg.length).setAll(0, msg);
+      x.asTypedList(64).setAll(0, xy64);
+      s.asTypedList(64).setAll(0, sig64);
+      final r = _esVerifyFn(x, m, msg.length, s);
+      if (r < 0) throw StateError('koo_es256_verify failed: $r');
+      return r == 1;
+    } finally {
+      if (msg.isNotEmpty) _wipeFn(m, msg.length);
+      _wipeFn(x, 64);
+      _wipeFn(s, 64);
+      if (msg.isNotEmpty) calloc.free(m);
+      calloc.free(x);
+      calloc.free(s);
+    }
+  }
+
+  /// keybox 生成：sk 由 CNG 在 C 内随机产生，永不进 Dart 堆。
+  /// 返回 (句柄, boxPk 32B)。
+  static (int, Uint8List) keyboxKeygen() {
+    final h = calloc<Uint64>();
+    final pk = calloc<Uint8>(32);
+    try {
+      final r = _kbKeygenFn(h, pk);
+      if (r != 0) throw StateError('koo_keybox_keygen failed: $r');
+      return (h.value, Uint8List.fromList(pk.asTypedList(32)));
+    } finally {
+      calloc.free(h);
+      calloc.free(pk);
+    }
+  }
+
+  /// keybox 导入（回退/测试路径）：调用方随后应擦除自己的 sk 副本。
+  /// 返回 (句柄, boxPk 32B)。
+  static (int, Uint8List) keyboxImport(Uint8List sk32) {
+    if (sk32.length != 32) throw ArgumentError('sk 必须 32B');
+    final k = calloc<Uint8>(32);
+    final pk = calloc<Uint8>(32);
+    final h = calloc<Uint64>();
+    try {
+      k.asTypedList(32).setAll(0, sk32);
+      final r = _kbImportFn(k, pk, h);
+      if (r != 0) throw StateError('koo_keybox_import failed: $r');
+      return (h.value, Uint8List.fromList(pk.asTypedList(32)));
+    } finally {
+      _wipeFn(k, 32);
+      _wipeFn(pk, 32);
+      calloc.free(k);
+      calloc.free(pk);
+      calloc.free(h);
+    }
+  }
+
+  /// 一次性导出 sk（vault 信封演示逃生口；正式链路不应调用）。
+  static Uint8List keyboxSk(int handle) {
+    final o = calloc<Uint8>(32);
+    try {
+      final r = _kbSkFn(handle, o);
+      if (r != 0) throw StateError('koo_keybox_sk failed: $r');
+      return Uint8List.fromList(o.asTypedList(32));
+    } finally {
+      _wipeFn(o, 32);
+      calloc.free(o);
+    }
+  }
+
+  /// 释放 keybox（C 内物理擦除 sk/pk 后 free）。
+  static void keyboxFree(int handle) {
+    if (handle == 0) return;
+    _kbFreeFn(handle);
+  }
+
+  /// 句柄解封 SealedBox：sk 从 keybox 读取，永不进 Dart 堆。
+  /// MAC 校验失败返回 null；低阶点抛 [NativeZeroSharedError]。
+  static Uint8List? sealedboxOpenWithHandle({
+    required Uint8List sealed,
+    required int keyboxHandle,
+  }) {
+    if (sealed.length < 48) return null;
+    final s = calloc<Uint8>(sealed.length);
+    final out = calloc<Uint8>(sealed.length - 48);
+    try {
+      s.asTypedList(sealed.length).setAll(0, sealed);
+      final rc = _sbxOpenHFn(
+          s, sealed.length, keyboxHandle, out, sealed.length - 48);
+      if (rc == -2) {
+        throw NativeZeroSharedError(
+            'all-zero shared secret (low-order peer key)');
+      }
+      if (rc != 0) return null;
+      return Uint8List.fromList(out.asTypedList(sealed.length - 48));
+    } finally {
+      _wipeFn(s, sealed.length);
+      _wipeFn(out, sealed.length - 48);
+      calloc.free(s);
+      calloc.free(out);
+    }
   }
 }

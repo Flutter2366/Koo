@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:koo/core/b64url.dart';
 import 'package:koo/core/crypto_core_ffi.dart';
 import 'package:koo/core/es256.dart';
+import 'package:koo/core/koo_client.dart';
 import 'package:koo/core/rayid.dart';
 import 'package:koo/core/rand.dart';
+import 'package:koo/core/sealedbox.dart';
 import 'package:koo/core/x25519.dart';
 import 'package:pointycastle/export.dart';
 
@@ -290,6 +292,95 @@ void main() {
       final sig0 = CryptoCore.es256Sign(h, <int>[]);
       expect(sig0.length, 64);
       expect(es256Verify(kp.publicKey, <int>[], sig0), isTrue);
+    }, skip: skipReason);
+  });
+
+  group('native ES256 生成/验签（v0.4）', () {
+    test('CNG 生成 → 公钥在曲线 + 签名双路验签 + 篡改拒绝', () {
+      final (h, xy) = CryptoCore.es256Generate();
+      addTearDown(() => CryptoCore.es256Free(h));
+      final x = bigIntFromBytes(xy.sublist(0, 32));
+      final y = bigIntFromBytes(xy.sublist(32, 64));
+      expect(es256PointOnCurve(x, y), isTrue);
+      final pub = es256PubFromJwk(<String, dynamic>{
+        'crv': 'P-256',
+        'kty': 'EC',
+        'x': b64uEncode(xy.sublist(0, 32)),
+        'y': b64uEncode(xy.sublist(32, 64)),
+      });
+      final msg = utf8.encode('koo v0.4 native generate');
+      final sig = CryptoCore.es256Sign(h, msg);
+      expect(sig.length, 64);
+      // CNG 自验 + pointycastle 交叉验签
+      expect(CryptoCore.es256Verify(xy64: xy, msg: msg, sig64: sig), isTrue);
+      expect(es256Verify(pub, msg, sig, useNative: false), isTrue);
+      final bad = Uint8List.fromList(sig);
+      bad[5] ^= 0x01;
+      expect(CryptoCore.es256Verify(xy64: xy, msg: msg, sig64: bad), isFalse);
+    }, skip: skipReason);
+
+    test('pointycastle 签名 → CNG 验签（交叉）', () {
+      final kp = es256Generate();
+      final msg = utf8.encode('koo v0.4 cross verify');
+      final sig = es256Sign(kp, msg);
+      final xy = Uint8List.fromList([...kp.qxBytes, ...kp.qyBytes]);
+      expect(CryptoCore.es256Verify(xy64: xy, msg: msg, sig64: sig), isTrue);
+      expect(es256Verify(kp.publicKey, msg, sig), isTrue);
+      expect(es256Verify(kp.publicKey, msg, sig, useNative: false), isTrue);
+    }, skip: skipReason);
+  });
+
+  group('native keybox（v0.4）', () {
+    test('keygen → 句柄解封往返 + 篡改必败', () {
+      final (kb, pk) = CryptoCore.keyboxKeygen();
+      addTearDown(() => CryptoCore.keyboxFree(kb));
+      final msg = rnd(100);
+      final sealed = CryptoCore.sealedboxSeal(msg: msg, recipientPk32: pk);
+      final pt = CryptoCore.sealedboxOpenWithHandle(
+          sealed: sealed, keyboxHandle: kb);
+      expect(pt, isNotNull);
+      expect(pt!.length, 100);
+      sealed[40] ^= 0x01;
+      expect(
+        CryptoCore.sealedboxOpenWithHandle(sealed: sealed, keyboxHandle: kb),
+        isNull,
+      );
+    }, skip: skipReason);
+
+    test('import/export sk 往返 + pk 推导一致 + 与 sealedbox 互解', () {
+      final sk = rnd(32);
+      final (kb, pk) = CryptoCore.keyboxImport(sk);
+      addTearDown(() => CryptoCore.keyboxFree(kb));
+      expect(CryptoCore.keyboxSk(kb), sk);
+      expect(pk, x25519ScalarMultBase(sk));
+      final msg = rnd(50);
+      final sealed = sealedBoxSeal(msg, pk);
+      expect(
+        CryptoCore.sealedboxOpenWithHandle(sealed: sealed, keyboxHandle: kb),
+        msg,
+      );
+    }, skip: skipReason);
+  });
+
+  group('v0.4 原生身份', () {
+    test('generateBest：原生下 boxSk 为空哨兵 + 句柄解封闭环 + jwk 可用', () {
+      final id = KooDeviceIdentity.generateBest();
+      addTearDown(id.dispose);
+      if (CryptoCore.available) {
+        expect(id.nativeKeys, isTrue);
+        expect(id.boxSk, isEmpty);
+        expect(id.sigKeyPair.isNative, isTrue);
+        expect(id.sigKeyPair.jwk()['crv'], 'P-256');
+        expect(id.boxPk, hasLength(32));
+        final sealed = sealedBoxSeal(utf8.encode('v04 identity'), id.boxPk);
+        expect(
+          utf8.decode(sealedBoxOpenWithHandle(sealed, id.keyboxHandle)),
+          'v04 identity',
+        );
+      } else {
+        expect(id.nativeKeys, isFalse);
+        expect(id.boxSk, hasLength(32));
+      }
     }, skip: skipReason);
   });
 }

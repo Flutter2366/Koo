@@ -133,7 +133,8 @@ class _MemoryViewState extends State<MemoryView> {
     if (id == null) return;
     final patterns = <String, List<int>>{
       if (_scanUuid) 'uuid(36B ASCII)': utf8.encode(r.uuid),
-      if (_scanBoxSk) 'box 私钥(32B)': id.boxSk,
+      // 原生句柄模式：boxSk 为空哨兵（sk 在 C 缓冲），无特征可扫
+      if (_scanBoxSk && id.boxSk.isNotEmpty) 'box 私钥(32B)': id.boxSk,
       if (_scanToken) 'access_token(ASCII)': utf8.encode(r.token),
       if (_scanRoutingKey) 'routing.key(32B 原始)': b64uDecode(r.routingKey),
     };
@@ -225,7 +226,9 @@ class _MemoryViewState extends State<MemoryView> {
                     _toggle(
                       t('box 私钥', 'box 私鑰', 'box key'),
                       _scanBoxSk,
-                      (v) => setState(() => _scanBoxSk = v),
+                      (widget.controller.identity?.boxSk.isEmpty ?? false)
+                          ? null // 原生句柄模式：无 Dart 堆特征
+                          : (v) => setState(() => _scanBoxSk = v),
                     ),
                     _toggle(
                       'access_token',
@@ -240,6 +243,25 @@ class _MemoryViewState extends State<MemoryView> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (widget.controller.identity?.nativeKeys ?? false)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      t(
+                        '🛡 原生句柄模式（v0.4）：DPoP d 与 box sk 全程在 C 缓冲，'
+                        '密钥类特征恒 0 命中——box 私钥扫描已禁用。',
+                        '🛡 原生句柄模式（v0.4）：DPoP d 與 box sk 全程在 C 緩衝，'
+                        '密鑰類特徵恆 0 命中——box 私鑰掃描已停用。',
+                        '🛡 Native handle mode (v0.4): DPoP d and box sk live in C '
+                        'buffers only — key patterns are always 0-hit; box-key scan '
+                        'is disabled.',
+                      ),
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.5,
+                          color: cs.onSurfaceVariant),
+                    ),
+                  ),
                 if (_scanning) ...[
                   LinearProgressIndicator(value: _progress),
                   const SizedBox(height: 4),
@@ -399,12 +421,11 @@ class _MemoryViewState extends State<MemoryView> {
                       ),
                   const SizedBox(height: 10),
                   Text(
-                    '诚实边界：v0.3 起全部运算中间量（临时 esk / 共享密钥 / box key / '
-                    'nonce / 流与 poly key / DPoP 私钥）已在 C 层产生并用 '
-                    'SecureZeroMemory 擦除、不出 C；长期 box 私钥仍以 Dart 缓冲每次'
-                    '传入，托管堆旧副本（GC 随时复制）无法主动擦除——命中即为真实'
-                    '残留证据，不编造 0 命中。长期密钥句柄化（扫描恒 0 命中）属于 '
-                    'v0.4 路线。',
+                    '诚实边界（v0.4）：全部运算中间量（esk / 共享密钥 / box key / '
+                    'nonce / 流与 poly key）与长期密钥（DPoP d 由 CNG 生成、'
+                    'box sk 存 C 缓冲 keybox）均在 C 层产生并用 SecureZeroMemory '
+                    '擦除，密钥类明文扫描恒 0 命中；uuid/token 为报告数据仍在 '
+                    'Dart 堆流转——命中即为真实残留证据，不编造 0 命中。',
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.5,
@@ -420,7 +441,7 @@ class _MemoryViewState extends State<MemoryView> {
     );
   }
 
-  Widget _toggle(String label, bool value, ValueChanged<bool> on) {
+  Widget _toggle(String label, bool value, ValueChanged<bool>? on) {
     return FilterChip(
       selected: value,
       label: Text(label, style: const TextStyle(fontSize: 12)),

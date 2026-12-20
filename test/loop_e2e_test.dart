@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:koo/core/b64url.dart';
+import 'package:koo/core/crypto_core_ffi.dart';
 import 'package:koo/core/es256.dart' show fixed32;
 import 'package:koo/core/koo_client.dart';
 import 'package:koo/core/protocol_config.dart';
@@ -54,6 +55,22 @@ void main() {
     expect(report.verifySteps.length,
         greaterThanOrEqualTo(server.lastVerifySteps.length - 1),
         reason: 'x-koo-trace 头应回传判定链');
+  });
+
+  test('v0.4 原生身份全链路：keybox 句柄解封 + CNG 签名（无原生自动回退）', () async {
+    final identity = KooDeviceIdentity.generateBest();
+    addTearDown(identity.dispose);
+    final report = await newClient().runFullLoop(identity: identity);
+    expect(report.responseStatus, 200);
+    expect(report.uuid, server.lastSessionUuid);
+    if (CryptoCore.available) {
+      expect(identity.nativeKeys, isTrue);
+      expect(identity.boxSk, isEmpty,
+          reason: '原生句柄模式下 sk 从不进 Dart 堆');
+      expect(report.verifySteps.where((s) => !s.ok), isEmpty);
+    } else {
+      expect(identity.nativeKeys, isFalse);
+    }
   });
 
   test('health 探活：无凭证可访问并返回会话池指标', () async {

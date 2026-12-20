@@ -109,6 +109,22 @@ Uint8List sealedBoxOpen(Uint8List sealed, Uint8List sk, Uint8List pk) {
   return _dartOpen(sealed, sk, pk);
 }
 
+/// v0.4：句柄解封——sk 从 keybox（C 缓冲）读取，永不进 Dart 堆。
+/// MAC 失败抛 [SecretBoxError]；低阶点同样拒绝。
+Uint8List sealedBoxOpenWithHandle(Uint8List sealed, int keyboxHandle) {
+  if (sealed.length < 48) {
+    throw SecretBoxError('sealed box too short');
+  }
+  try {
+    final pt = CryptoCore.sealedboxOpenWithHandle(
+        sealed: sealed, keyboxHandle: keyboxHandle);
+    if (pt == null) throw SecretBoxError('mac verification failed');
+    return pt;
+  } on NativeZeroSharedError {
+    throw _zeroSharedError();
+  }
+}
+
 Uint8List _dartOpen(Uint8List sealed, Uint8List sk, Uint8List pk) {
   final epk = Uint8List.sublistView(sealed, 0, 32);
   final shared =

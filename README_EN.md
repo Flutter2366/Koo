@@ -140,8 +140,11 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
   SealedBox composition** (esk/shared/boxkey/nonce intermediates are generated
   and wiped inside C, byte-verified against libsodium) + ES256 via CNG key
   handle (d non-exportable, signatures cross-verified with pointycastle)
-- [ ] crypto_core v0.4: long-lived key handles (box sk / DPoP d held as C
-  pointers end-to-end; memory scan then always-zero)
+- [x] crypto_core v0.4: **long-lived key handles** — DPoP d generated inside
+  CNG (never born anywhere), box sk held in a C-side keybox (open via
+  `koo_sealedbox_open_h`); key-material plaintext is always 0-hit in the
+  memory scanner; ES256 verification moved to CNG (public-key import +
+  BCryptVerifySignature)
 - [x] Bilingual whitepaper ([ARCHITECTURE.md](ARCHITECTURE.md) /
   [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md))
 

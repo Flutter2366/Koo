@@ -128,9 +128,59 @@ Es256KeyPair es256ToNative(Es256KeyPair kp) {
   return Es256KeyPair._native(handle, kp.q);
 }
 
+/// v0.4：CNG 直接生成密钥对——d 从不诞生于任何堆。
+/// 返回原生句柄对（q 由导出公钥重建）。须 [Es256KeyPair.dispose]。
+Es256KeyPair es256GenerateNative() {
+  final (handle, xy) = CryptoCore.es256Generate();
+  final q = _domain.curve.createPoint(
+      bigIntFromBytes(xy.sublist(0, 32)), bigIntFromBytes(xy.sublist(32, 64)));
+  return Es256KeyPair._native(handle, q);
+}
+
+/// v0.4：从既有 CNG 句柄重建句柄对（句柄跨 Isolate 传递后组装用）。
+Es256KeyPair es256FromNativeHandle(
+    int handle, Uint8List qx32, Uint8List qy32) {
+  final q = _domain.curve.createPoint(
+      bigIntFromBytes(qx32), bigIntFromBytes(qy32));
+  return Es256KeyPair._native(handle, q);
+}
+
 Uint8List es256Sign(Es256KeyPair kp, List<int> msg) {
   if (kp.isNative) return CryptoCore.es256Sign(kp._handle, msg);
   return _dartSign(kp, msg);
+}
+
+/// 验签：原生可用时默认走 CNG（公钥导入 + BCryptVerifySignature），
+/// [useNative]=false 强制 pointycastle（对拍测试用）。
+bool es256Verify(ECPublicKey pub, List<int> msg, List<int> rawSig64,
+    {bool useNative = true}) {
+  if (rawSig64.length != 64) return false;
+  if (useNative && CryptoCore.available) {
+    return CryptoCore.es256Verify(
+      xy64: Uint8List.fromList(
+          [...fixed32(pub.Q!.x!.toBigInteger()!), ...fixed32(pub.Q!.y!.toBigInteger()!)]),
+      msg: msg,
+      sig64: Uint8List.fromList(rawSig64),
+    );
+  }
+  return _dartVerify(pub, msg, rawSig64);
+}
+
+bool _dartVerify(ECPublicKey pub, List<int> msg, List<int> rawSig64) {
+  if (rawSig64.length != 64) return false;
+  BigInt part(List<int> b) => BigInt.parse(
+      b.map((e) => e.toRadixString(16).padLeft(2, '0')).join(),
+      radix: 16);
+  final r = part(rawSig64.sublist(0, 32));
+  final s = part(rawSig64.sublist(32, 64));
+  final signer = ECDSASigner(SHA256Digest());
+  signer.init(false, PublicKeyParameter<ECPublicKey>(pub));
+  try {
+    return signer.verifySignature(
+        Uint8List.fromList(msg), ECSignature(r, s));
+  } on ArgumentError {
+    return false;
+  }
 }
 
 Uint8List _dartSign(Es256KeyPair kp, List<int> msg) {
@@ -148,23 +198,6 @@ Uint8List _dartSign(Es256KeyPair kp, List<int> msg) {
   out.setRange(0, 32, r);
   out.setRange(32, 64, s);
   return out;
-}
-
-bool es256Verify(ECPublicKey pub, List<int> msg, List<int> rawSig64) {
-  if (rawSig64.length != 64) return false;
-  BigInt part(List<int> b) => BigInt.parse(
-      b.map((e) => e.toRadixString(16).padLeft(2, '0')).join(),
-      radix: 16);
-  final r = part(rawSig64.sublist(0, 32));
-  final s = part(rawSig64.sublist(32, 64));
-  final signer = ECDSASigner(SHA256Digest());
-  signer.init(false, PublicKeyParameter<ECPublicKey>(pub));
-  try {
-    return signer.verifySignature(
-        Uint8List.fromList(msg), ECSignature(r, s));
-  } on ArgumentError {
-    return false;
-  }
 }
 
 Uint8List fixed32(BigInt v) {

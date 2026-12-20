@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'b64url.dart';
+import 'crypto_core_ffi.dart';
 import 'dpop.dart';
 import 'es256.dart';
 import 'l10n.dart';
@@ -16,13 +17,26 @@ import 'x25519.dart';
 
 /// 设备身份：P-256 DPoP 签名密钥 + X25519 信封解密密钥。
 /// （真实协议中由服务端预置进 vault；本 PoC 本地生成、仅存内存。）
+///
+/// v0.4 原生优先：[generateBest] 在 CNG/keybox 下生成句柄身份——
+/// DPoP d 与 box sk 从不进 Dart 堆（boxSk 为空哨兵），密钥生命周期
+/// 由 [dispose] 统一释放。
 class KooDeviceIdentity {
-  KooDeviceIdentity._(this.sigKeyPair, this.boxSk, this.boxPk);
+  KooDeviceIdentity._(this.sigKeyPair, this.boxSk, this.boxPk,
+      {this.keyboxHandle = 0});
 
   final Es256KeyPair sigKeyPair;
+
+  /// 原生句柄模式下为空哨兵（长度 0）——sk 只存在于 C 缓冲。
   final Uint8List boxSk;
   final Uint8List boxPk;
 
+  /// 非 0 = box sk 在 keybox（C 缓冲）；0 = 纯 Dart sk（回退/测试）。
+  final int keyboxHandle;
+
+  bool get nativeKeys => keyboxHandle != 0;
+
+  /// 纯 Dart 生成（回退/测试；vault 信封演示也用它拿可读的演示密钥）。
   static KooDeviceIdentity generate() {
     final sig = es256Generate();
     final sk = randomBytes(32);
@@ -30,11 +44,44 @@ class KooDeviceIdentity {
     return KooDeviceIdentity._(sig, sk, pk);
   }
 
-  /// 从原始身份材料重建（跨 Isolate 传递用）。
+  /// v0.4 原生优先：CNG 生成 ES256（d 从不诞生）+ keybox 生成（sk 永不进
+  /// Dart 堆）。原生不可用时回退纯 Dart。
+  static KooDeviceIdentity generateBest() {
+    if (!CryptoCore.available) return generate();
+    final sig = es256GenerateNative();
+    final (kbHandle, boxPk) = CryptoCore.keyboxKeygen();
+    return KooDeviceIdentity._(sig, Uint8List(0), boxPk,
+        keyboxHandle: kbHandle);
+  }
+
+  /// 从原始身份材料重建（纯 Dart；跨 Isolate 传递用）。
   static KooDeviceIdentity fromParts(
       Es256KeyPair sigKeyPair, Uint8List boxSk) {
     return KooDeviceIdentity._(
         sigKeyPair, boxSk, x25519ScalarMultBase(boxSk));
+  }
+
+  /// 从 CNG/keybox 句柄重建（句柄为进程全局整数，可跨 Isolate 持有；
+  /// 生命周期归创建方所有）。
+  static KooDeviceIdentity fromHandles({
+    required int sigHandle,
+    required Uint8List qx32,
+    required Uint8List qy32,
+    required int keyboxHandle,
+    required Uint8List boxPk,
+  }) {
+    return KooDeviceIdentity._(
+        es256FromNativeHandle(sigHandle, qx32, qy32),
+        Uint8List(0),
+        boxPk,
+        keyboxHandle: keyboxHandle);
+  }
+
+  /// 释放全部密钥材料（原生句柄 + 纯 Dart sk 缓冲）。
+  void dispose() {
+    sigKeyPair.dispose();
+    if (keyboxHandle != 0) CryptoCore.keyboxFree(keyboxHandle);
+    wipe(boxSk);
   }
 
   DpopSigner dpopSigner(KooProtocolConfig config) =>
@@ -263,9 +310,12 @@ class KooClient {
   }) async {
     final sw = Stopwatch()..start();
     final traces = <StepTrace>[];
-    final id = identity ?? KooDeviceIdentity.generate();
-    // v0.3：DPoP 私钥导入 CNG 句柄签名（句柄不可跨 Isolate，故在 loop 内导入；
-    // 原生不可用时原样返回纯 Dart 对，identical 判断决定是否需要 dispose）
+    final ownsIdentity = identity == null;
+    // v0.4：未注入身份时原生优先自建（d/sk 从不进 Dart 堆），
+    // 并在本方法 finally 里对其释放；注入身份的生命周期归调用方
+    final id = identity ?? KooDeviceIdentity.generateBest();
+    // v0.3：DPoP 私钥导入 CNG 句柄签名（原生身份已是句柄，identical 直通；
+    // 纯 Dart 身份在 loop 内临时导入并释放）
     final sigPair = es256ToNative(id.sigKeyPair);
     final nativeSig = !identical(sigPair, id.sigKeyPair);
     final signer = DpopSigner(config, sigPair);
@@ -298,12 +348,12 @@ class KooClient {
       jwtParts[0],
       jwtParts[1],
       jwtParts[2],
-      jsonDecode(utf8.decode(b64uDecode(jwtParts[0]))) as Map<String, dynamic>,
+        jsonDecode(utf8.decode(b64uDecode(jwtParts[0]))) as Map<String, dynamic>,
       jsonDecode(utf8.decode(b64uDecode(jwtParts[1]))) as Map<String, dynamic>,
     );
     traces.add(StepTrace(t('DPoP 签名', 'DPoP 簽名', 'DPoP sign'),
         sw.elapsedMicroseconds - t0,
-        note: 'ES256 raw r||s'));
+        note: id.nativeKeys ? 'ES256 raw r||s · CNG 句柄' : 'ES256 raw r||s'));
 
     // 3. profile.fetch
     t0 = sw.elapsedMicroseconds;
@@ -328,7 +378,9 @@ class KooClient {
     final sealed = b64uDecode(body['payload'] as String);
     final sealedAnatomy = SealedAnatomy(
         sealed.length, 32, 16, sealed.length - 48);
-    final payloadBytes = sealedBoxOpen(sealed, id.boxSk, id.boxPk);
+    final payloadBytes = id.keyboxHandle != 0
+        ? sealedBoxOpenWithHandle(sealed, id.keyboxHandle)
+        : sealedBoxOpen(sealed, id.boxSk, id.boxPk);
     final payloadJson =
         jsonDecode(utf8.decode(payloadBytes)) as Map<String, dynamic>;
     wipe(payloadBytes);
@@ -417,6 +469,7 @@ class KooClient {
     );
     } finally {
       if (nativeSig) sigPair.dispose();
+      if (ownsIdentity) id.dispose();
     }
   }
 

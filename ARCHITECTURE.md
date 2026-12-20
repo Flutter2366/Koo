@@ -25,11 +25,12 @@
 │  ES256 / DPoP JWT / X25519 + XSalsa20-Poly / SealedBox       │
 │  AES-GCM / Rayid / Vault(模拟 Keystore) / wipe 清零          │
 ├─────────────────────────────────────────────────────────────┤
-│  C 原生层 crypto_core v0.3（编译进 exe，无独立 DLL）          │
+│  C 原生层 crypto_core v0.4（编译进 exe，无独立 DLL）          │
 │  VirtualAlloc+VirtualLock 锁页 · SecureZeroMemory 擦除        │
 │  monocypher：X25519 / BLAKE2b / Poly1305（恒定时间）          │
-│  CNG：AES-GCM / ES256 句柄 / 随机数 / SHA-256                 │
+│  CNG：AES-GCM / ES256 生成·签名·验签 / 随机数 / SHA-256       │
 │  secretbox 全原生 + SealedBox 全合成（中间量不出 C）          │
+│  keybox：box sk 存 C 缓冲；DPoP d 由 CNG 生成（从不诞生）     │
 │  （原生不可用时自动回退上层 Dart 实现，对拍测试进 CI）         │
 └─────────────────────────────────────────────────────────────┘
               零落盘：两侧全程内存态，用后即清
@@ -84,7 +85,7 @@ honeypot_public_hosts, honeypot_public_paths}` → `routing{key}`
 
 ## 3. 加密栈（原生优先，Dart 回退）
 
-### 3.1 C 原生层 crypto_core v0.3（编译进 Koo.exe）
+### 3.1 C 原生层 crypto_core v0.4（编译进 Koo.exe）
 
 | 能力 | 实现 | 说明 |
 |---|---|---|
@@ -92,7 +93,10 @@ honeypot_public_hosts, honeypot_public_paths}` → `routing{key}`
 | AES-256-GCM | CNG BCrypt（`BCRYPT_CHAIN_MODE_GCM`） | nonce/AAD 任意长度，tag 16B |
 | secretbox 全原生 | Salsa20/HSalsa20（自实现）+ monocypher Poly1305 | `crypto_secretbox` 逐字节互验（流偏移：消息前 32B 对应 block0 后半） |
 | SealedBox 全合成 | CNG 随机 esk → X25519 → HSalsa20 → BLAKE2b → secretbox | esk/shared/boxkey/nonce 中间量全部 C 内产生并擦除，不出 C |
-| ES256 | CNG `BCRYPT_ECDSA_P256` 句柄 | d 导入后不可导出；导入校验 d↔Q 一致性；实测签名输出 raw r‖s 64B（保留 DER 解析防御分支） |
+| ES256 生成 | CNG `BCryptGenerateKeyPair`（dwLength=256 比特） | **d 从不诞生于任何堆**，仅公钥可导出 |
+| ES256 签名 | CNG 句柄（import 校验 d↔Q 一致性） | 实测输出 raw r‖s 64B（保留 DER 解析防御分支） |
+| ES256 验签 | 公钥 blob 导入 + `BCryptVerifySignature` | 服务端对称路径，与 pointycastle 交叉验证 |
+| keybox 句柄箱 | box sk 存 C 缓冲（`koo_keybox_keygen/import`） | 解封走 `koo_sealedbox_open_h`；sk 永不进 Dart 堆（`koo_keybox_sk` 为 vault 演示逃生口） |
 | 随机数 / SHA-256 | CNG（`BCryptGenRandom` / BCryptHash） | 系统首选 RNG |
 | 安全内存 | `VirtualAlloc` + **`VirtualLock` 锁页** + `SecureZeroMemory` + `VirtualUnlock` | 锁页 best-effort（工作集配额不足时放弃锁但保留擦除） |
 
@@ -103,8 +107,9 @@ honeypot_public_hosts, honeypot_public_paths}` → `routing{key}`
 `test/native_core_test.dart` 用 RFC 7748 / libsodium / pycryptodome 向量 +
 随机对拍 + pointycastle 交叉验签保证两条路径逐字节一致。
 
-诚实边界：运算中间量已全 C（扫描不可见）；长期 box sk 仍以 Dart 缓冲每次传入
-（GC 旧副本无法擦除）；长期密钥句柄化属于 v0.4。
+诚实边界（v0.4）：密钥类明文（DPoP d / box sk）全程 C 缓冲，内存自检恒 0 命中；
+uuid/token 作为报告数据仍在 Dart 堆流转（命中即真实证据，不编造 0 命中）；
+keybox 的 `koo_keybox_sk` 导出口仅用于 vault 信封演示。
 
 ### 3.2 纯 Dart 回退栈
 
@@ -152,8 +157,9 @@ profile-format == 3? ──否→ 426 client_update_required
    CNG AES-GCM/随机/SHA-256，编译进 exe，原生↔Dart 对拍进 CI
 3. **C 核心 v0.3**（已交付）：secretbox / SealedBox 全合成原生（中间量不出 C）+
    ES256 迁 CNG 句柄（d 不可导出）
-4. **C 核心 v0.4**：长期密钥句柄化（box sk / DPoP d 全程 C 指针持有，
-   内存自检恒 0 命中）
+4. **C 核心 v0.4**（已交付）：长期密钥句柄化——box sk 存 C 缓冲 keybox、
+   DPoP d 由 CNG 直接生成（从不诞生），密钥类明文内存自检恒 0 命中；
+   ES256 验签迁 CNG
 
 （本项目定位为回环模拟服务端的教学工作台，不接真实服务器，故无「真实只读模式」项。）
 

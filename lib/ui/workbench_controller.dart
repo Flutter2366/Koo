@@ -250,18 +250,17 @@ class WorkbenchController extends ChangeNotifier {
     notifyListeners();
     try {
       await ensureServerAvailable();
-      identity ??= KooDeviceIdentity.generate();
+      // v0.4 原生优先：CNG/keybox 可用时 d/sk 从不进 Dart 堆；身份与句柄
+      // 生命周期归 controller（复用多次 loop，进程退出统一回收）
+      identity ??= KooDeviceIdentity.generateBest();
       keystore ??= SimKeystore();
       final templatePath =
           '${File(Platform.resolvedExecutable).parent.path}/config_template.yaml';
       final report = await runFullLoopInBackground(
         config: config,
         origin: origin,
+        identity: identity!,
         templateOutPath: templatePath,
-        dBytes: identity!.sigKeyPair.dBytes,
-        qxBytes: identity!.sigKeyPair.qxBytes,
-        qyBytes: identity!.sigKeyPair.qyBytes,
-        boxSk: identity!.boxSk,
       );
       prevReport = lastReport;
       lastReport = report;
@@ -498,7 +497,11 @@ class WorkbenchController extends ChangeNotifier {
       );
     }
     final fileName = 'device_${randomHex(8)}';
-    final plain = buildDeviceFilePlain(fixed32(id.sigKeyPair.d), id.boxSk);
+    // vault 信封演示需要可读的演示密钥材料：固定用纯 Dart 演示身份
+    // （原生句柄身份的 d/sk 不可读——这正是 v0.4 的意义），与全链路身份无关
+    final demoIdentity = id.nativeKeys ? KooDeviceIdentity.generate() : id;
+    final plain = buildDeviceFilePlain(
+        fixed32(demoIdentity.sigKeyPair.d), demoIdentity.boxSk);
     final blob = keystore!.sealFile(fileName, plain);
     var reopenOk = false;
     var wrongNameFailed = false;

@@ -21,9 +21,14 @@
 //                                        HSalsa20 → BLAKE2b-24 nonce → secretbox），
 //                                        esk/shared/boxkey/nonce 全部 C 内产生并擦除，不出 C
 //   koo_es256_import/pub/sign/free     : ES256 CNG 句柄——d 私钥导入 BCrypt 密钥句柄
-//                                        （不可导出），签名 SHA-256 + ECDSA → DER → raw r||s 64B
+//                                        （不可导出），签名 SHA-256 + ECDSA → raw r||s 64B
+// v0.4 新增（长期密钥句柄化）：
+//   koo_es256_generate                 : CNG 生成 P-256 密钥对——d 从不诞生于任何堆
+//   koo_keybox_keygen/import/sk/free   : X25519 box 私钥句柄箱（sk 只存 C 缓冲）；
+//                                        koo_sealedbox_open_h 以句柄解封——sk 永不进 Dart 堆
+//   koo_es256_verify                   : 公钥导入 + CNG 验签（服务端对称路径）
 //   约定：组合函数返回 0 = 成功；-1 参数/长度错；-2 全零共享密钥（低阶点）；
-//         -3 MAC/tag 校验失败；CNG 函数返回 NTSTATUS（非 0 即失败）
+//         -3 MAC/tag 校验失败；CNG 函数返回 NTSTATUS（非 0 即失败）；句柄函数 1 = 真
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdlib.h>
@@ -33,6 +38,10 @@
 #define KOO_API __declspec(dllexport)
 
 #pragma comment(lib, "bcrypt.lib")
+
+#ifndef STATUS_INVALID_SIGNATURE
+#define STATUS_INVALID_SIGNATURE ((NTSTATUS)0xC000A002L)
+#endif
 
 KOO_API void koo_wipe(unsigned char *p, int len) {
   if (p == NULL || len <= 0) return;
@@ -630,4 +639,168 @@ KOO_API void koo_es256_free(unsigned long long handle) {
   if (ctx->alg != NULL) BCryptCloseAlgorithmProvider(ctx->alg, 0);
   crypto_wipe((unsigned char *)ctx, sizeof(*ctx));
   free(ctx);
+}
+
+// ---- v0.4：ES256 生成 / 验签（服务端对称路径）----
+
+/* CNG 生成 P-256 密钥对：d 从不诞生于任何堆（CNG 内部持有）。
+   xy64 = x(32B BE) || y(32B BE) 供 JWK。 */
+KOO_API long koo_es256_generate(unsigned long long *handle,
+                                unsigned char xy64[64]) {
+  if (handle == NULL || xy64 == NULL) return -1;
+  KooEs256Ctx *ctx = (KooEs256Ctx *)malloc(sizeof(KooEs256Ctx));
+  if (ctx == NULL) return -1;
+  memset(ctx, 0, sizeof(*ctx));
+  NTSTATUS st = BCryptOpenAlgorithmProvider(&ctx->alg,
+                                            BCRYPT_ECDSA_P256_ALGORITHM,
+                                            NULL, 0);
+  if (st != 0) { free(ctx); return (long)st; }
+  /* 注意：dwLength 单位是比特，ECDSA P-256 必须传 256 */
+  st = BCryptGenerateKeyPair(ctx->alg, &ctx->key, 256, 0);
+  if (st == 0) st = BCryptFinalizeKeyPair(ctx->key, 0);
+  if (st != 0) {
+    BCryptDestroyKey(ctx->key);
+    BCryptCloseAlgorithmProvider(ctx->alg, 0);
+    free(ctx);
+    return (long)st;
+  }
+  if (BCryptOpenAlgorithmProvider(&ctx->sha, BCRYPT_SHA256_ALGORITHM, NULL, 0)
+      != 0) {
+    BCryptDestroyKey(ctx->key);
+    BCryptCloseAlgorithmProvider(ctx->alg, 0);
+    free(ctx);
+    return -1;
+  }
+  unsigned char blob[8 + 64];
+  ULONG cb = sizeof(blob);
+  st = BCryptExportKey(ctx->key, NULL, BCRYPT_ECCPUBLIC_BLOB, blob, cb, &cb, 0);
+  if (st != 0) {
+    BCryptDestroyKey(ctx->key);
+    BCryptCloseAlgorithmProvider(ctx->sha, 0);
+    BCryptCloseAlgorithmProvider(ctx->alg, 0);
+    free(ctx);
+    return (long)st;
+  }
+  memcpy(xy64, blob + 8, 64);
+  crypto_wipe(blob, sizeof(blob));
+  *handle = (unsigned long long)(uintptr_t)ctx;
+  return 0;
+}
+
+/* 验签：xy64 = x||y（32B BE），sig64 = raw r||s。
+   返回 1 = 验证通过，0 = 验证失败，负值 = 参数/内部错误。 */
+KOO_API long koo_es256_verify(const unsigned char xy64[64],
+                              const unsigned char *msg,
+                              unsigned long msg_len,
+                              const unsigned char sig64[64]) {
+  if (xy64 == NULL || sig64 == NULL) return -1;
+  if (msg == NULL && msg_len > 0) return -1;
+  BCRYPT_ALG_HANDLE alg = NULL;
+  BCRYPT_KEY_HANDLE key = NULL;
+  BCRYPT_ALG_HANDLE sha = NULL;
+  unsigned char blob[8 + 64];
+  unsigned char digest[32];
+  long result = 0;
+  NTSTATUS st = BCryptOpenAlgorithmProvider(&alg, BCRYPT_ECDSA_P256_ALGORITHM,
+                                            NULL, 0);
+  if (st != 0) return (long)st;
+  *(uint32_t *)blob = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
+  *(uint32_t *)(blob + 4) = 32;
+  memcpy(blob + 8, xy64, 64);
+  st = BCryptImportKeyPair(alg, NULL, BCRYPT_ECCPUBLIC_BLOB, &key, blob,
+                           sizeof(blob), 0);
+  crypto_wipe(blob, sizeof(blob));
+  if (st != 0) { BCryptCloseAlgorithmProvider(alg, 0); return (long)st; }
+  st = BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA256_ALGORITHM, NULL, 0);
+  if (st != 0) {
+    BCryptDestroyKey(key);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return (long)st;
+  }
+  {
+    BCRYPT_HASH_HANDLE hash = NULL;
+    st = BCryptCreateHash(sha, &hash, NULL, 0, NULL, 0, 0);
+    if (st == 0) {
+      if (msg_len > 0) BCryptHashData(hash, (PUCHAR)msg, msg_len, 0);
+      st = BCryptFinishHash(hash, digest, 32, 0);
+      BCryptDestroyHash(hash);
+    }
+  }
+  if (st == 0) {
+    st = BCryptVerifySignature(key, NULL, digest, 32,
+                               (PUCHAR)sig64, 64, 0);
+    /* STATUS_INVALID_SIGNATURE = 验证不通过（不是错误） */
+    result = (st == 0) ? 1 : 0;
+  }
+  BCryptDestroyKey(key);
+  BCryptCloseAlgorithmProvider(sha, 0);
+  BCryptCloseAlgorithmProvider(alg, 0);
+  return (st != 0 && result == 0 && st != STATUS_INVALID_SIGNATURE)
+             ? (long)st
+             : result;
+}
+
+// ---- v0.4：keybox——X25519 box 私钥句柄箱（sk 永不进 Dart 堆）----
+
+typedef struct KooKeybox {
+  unsigned char sk[32];
+  unsigned char pk[32];
+} KooKeybox;
+
+/* 生成：sk 由 CNG 在 C 内随机产生，Dart 只拿公钥 */
+KOO_API long koo_keybox_keygen(unsigned long long *handle,
+                               unsigned char pk32[32]) {
+  if (handle == NULL || pk32 == NULL) return -1;
+  KooKeybox *kb = (KooKeybox *)malloc(sizeof(KooKeybox));
+  if (kb == NULL) return -1;
+  if (BCryptGenRandom(NULL, kb->sk, 32,
+                      BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+    crypto_wipe((unsigned char *)kb, sizeof(*kb));
+    free(kb);
+    return -1;
+  }
+  crypto_x25519_public_key(kb->pk, kb->sk);
+  memcpy(pk32, kb->pk, 32);
+  *handle = (unsigned long long)(uintptr_t)kb;
+  return 0;
+}
+
+/* 导入（回退/测试路径）：sk 复制进 C 缓冲后调用方应立即擦除自己的副本 */
+KOO_API long koo_keybox_import(const unsigned char sk[32],
+                               unsigned char pk32[32],
+                               unsigned long long *handle) {
+  if (sk == NULL || pk32 == NULL || handle == NULL) return -1;
+  KooKeybox *kb = (KooKeybox *)malloc(sizeof(KooKeybox));
+  if (kb == NULL) return -1;
+  memcpy(kb->sk, sk, 32);
+  crypto_x25519_public_key(kb->pk, kb->sk);
+  memcpy(pk32, kb->pk, 32);
+  *handle = (unsigned long long)(uintptr_t)kb;
+  return 0;
+}
+
+/* 一次性导出 sk（vault 信封演示用逃生口；正式链路不应调用） */
+KOO_API long koo_keybox_sk(unsigned long long handle, unsigned char sk32[32]) {
+  KooKeybox *kb = (KooKeybox *)(uintptr_t)handle;
+  if (kb == NULL || sk32 == NULL) return -1;
+  memcpy(sk32, kb->sk, 32);
+  return 0;
+}
+
+/* 句柄解封：等价 koo_sealedbox_open，但 sk 从句柄箱读取 */
+KOO_API int koo_sealedbox_open_h(const unsigned char *sealed,
+                                 unsigned long sealed_len,
+                                 unsigned long long keybox,
+                                 unsigned char *out,
+                                 unsigned long out_len) {
+  KooKeybox *kb = (KooKeybox *)(uintptr_t)keybox;
+  if (kb == NULL) return -1;
+  return koo_sealedbox_open(sealed, sealed_len, kb->sk, kb->pk, out, out_len);
+}
+
+KOO_API void koo_keybox_free(unsigned long long handle) {
+  KooKeybox *kb = (KooKeybox *)(uintptr_t)handle;
+  if (kb == NULL) return;
+  crypto_wipe((unsigned char *)kb, sizeof(*kb));
+  free(kb);
 }
