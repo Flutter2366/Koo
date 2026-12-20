@@ -48,4 +48,4 @@ app.*.map.json
 .widget_preview/
 
 # C 原生层构建产物
-native/crypto_core/build/
+windows/crypto_core/build/

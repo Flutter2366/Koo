@@ -132,8 +132,12 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
 - [x] Vault (simulated Keystore) envelope demo
 - [x] Memory residue self-scanner (VirtualQueryEx + ReadProcessMemory)
 - [x] Server/client dual GUI (one exe, runtime modes)
-- [ ] crypto_core.dll C core (monocypher + CNG): keys flow as native pointers
-  with SecureZeroMemory (memory scan should then be always-zero)
+- [x] crypto_core v0.2 C core (compiled into the exe): VirtualAlloc +
+  **VirtualLock** page locking + SecureZeroMemory wipe; monocypher
+  X25519/BLAKE2b (constant-time) + CNG AES-GCM / random / SHA-256;
+  Dart fallback kept, native↔Dart parity tests run in CI
+- [ ] crypto_core v0.3: fully native XSalsa20-Poly1305 secretbox (keys flow
+  as native pointers; memory scan then always-zero) + ES256 via CNG
 - [ ] Read-only real-server mode (never touches the refresh route)
 - [ ] Bilingual whitepaper
 

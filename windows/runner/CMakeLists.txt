@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.14)
-project(runner LANGUAGES CXX)
+# C 语言支持：crypto_core v0.2 连同 monocypher.c 一起编进 exe（原生 X25519/BLAKE2b/AES-GCM）
+project(runner LANGUAGES C CXX)
 
 # Define the application target. To change its name, change BINARY_NAME in the
 # top-level CMakeLists.txt, not the value here, or `flutter run` will no longer
@@ -15,7 +16,13 @@ add_executable(${BINARY_NAME} WIN32
   "Runner.rc"
   "runner.exe.manifest"
   "${CMAKE_SOURCE_DIR}/crypto_core/crypto_core.c"
+  "${CMAKE_SOURCE_DIR}/crypto_core/monocypher.c"
 )
+
+# vendored 第三方库（monocypher）不按 /W4 /WX 构建，警告级别降到最低，
+# 避免上游代码的影子变量等告警阻塞发布构建
+set_source_files_properties("${CMAKE_SOURCE_DIR}/crypto_core/monocypher.c"
+  PROPERTIES COMPILE_OPTIONS "/W0")
 
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
@@ -46,6 +53,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "bcrypt.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/crypto_core")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

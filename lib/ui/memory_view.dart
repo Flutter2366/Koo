@@ -31,6 +31,7 @@ class _MemoryViewState extends State<MemoryView> {
   String? _nativeAfterFill;
   String? _nativeAfterWipe;
   bool? _nativeVerified;
+  String? _nativePrimitives;
   double _progress = 0;
   int _scannedMb = 0;
   MemoryScanSession? _session;
@@ -71,12 +72,44 @@ class _MemoryViewState extends State<MemoryView> {
       _nativeVerified = allZero;
     });
     CryptoCore.secureFree(p, len);
+
+    // v0.2 原语演练：X25519 标量乘 → BLAKE2b nonce → CNG AES-GCM 往返
+    String primitives;
+    try {
+      final sk = Uint8List.fromList(List.generate(32, (i) => i + 1));
+      final pk = CryptoCore.x25519Base(sk);
+      final shared = CryptoCore.x25519(sk, pk);
+      final nonce = CryptoCore.blake2b(Uint8List(64), 24);
+      final key = CryptoCore.blake2b(shared, 32);
+      const aad = 'koo/demo';
+      final (ct, tag) = CryptoCore.aesGcmEncrypt(
+          key32: key,
+          nonce: nonce,
+          aad: Uint8List.fromList(utf8.encode(aad)),
+          plaintext: Uint8List.fromList(utf8.encode('fnf-bench')));
+      final pt = CryptoCore.aesGcmDecrypt(
+          key32: key,
+          nonce: nonce,
+          aad: Uint8List.fromList(utf8.encode(aad)),
+          ciphertext: ct,
+          tag16: tag);
+      final okRoundtrip =
+          pt != null && utf8.decode(pt) == 'fnf-bench';
+      primitives = t(
+        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'}',
+        'x25519/blake2b ✓ · aes-gcm 往返 ${okRoundtrip ? '✓' : '✗'}',
+        'x25519/blake2b ✓ · aes-gcm roundtrip ${okRoundtrip ? '✓' : '✗'}',
+      );
+    } catch (e) {
+      primitives = t('原语演练失败: $e', '原語演練失敗: $e', 'primitive demo failed: $e');
+    }
+    setState(() => _nativePrimitives = primitives);
     widget.controller.log(
       'lab',
       t(
-        'C 核心原生擦除验证 · 全部归零 $_nativeVerified',
-        'C 核心原生擦除驗證 · 全部歸零 $_nativeVerified',
-        'native wipe demo · verified $_nativeVerified',
+        'C 核心原生擦除验证 · 全部归零 $_nativeVerified · $primitives',
+        'C 核心原生擦除驗證 · 全部歸零 $_nativeVerified · $primitives',
+        'native wipe demo · verified $_nativeVerified · $primitives',
       ),
     );
   }
@@ -289,6 +322,11 @@ class _MemoryViewState extends State<MemoryView> {
                     v: _nativeAfterFill!,
                   ),
                   KvRow(k: t('擦除后', '擦除後', 'after wipe'), v: _nativeAfterWipe!),
+                  if (_nativePrimitives != null)
+                    KvRow(
+                      k: t('v0.2 原语演练', 'v0.2 原語演練', 'v0.2 primitives'),
+                      v: _nativePrimitives!,
+                    ),
                 ],
               ),
             ),

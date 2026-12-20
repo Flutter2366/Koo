@@ -20,4 +20,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
+      # 构建 crypto_core.dll：flutter test 的原生对拍测试（native_core_test）需要它
+      - name: Build crypto_core.dll
+        run: powershell -ExecutionPolicy Bypass -File windows/crypto_core/build.ps1
       - run: flutter test

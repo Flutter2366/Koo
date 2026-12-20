@@ -22,6 +22,12 @@
 │  算法层（lib/core/，无 IO 无 UI 依赖，纯可测）                │
 │  ES256 / DPoP JWT / X25519 + XSalsa20-Poly / SealedBox       │
 │  AES-GCM / Rayid / Vault(模拟 Keystore) / wipe 清零          │
+├─────────────────────────────────────────────────────────────┤
+│  C 原生层 crypto_core v0.2（编译进 exe，无独立 DLL）          │
+│  VirtualAlloc+VirtualLock 锁页 · SecureZeroMemory 擦除        │
+│  monocypher：X25519 / BLAKE2b（恒定时间）                     │
+│  CNG：AES-GCM / 随机数 / SHA-256                              │
+│  （原生不可用时自动回退上层 Dart 实现，对拍测试进 CI）         │
 └─────────────────────────────────────────────────────────────┘
               零落盘：两侧全程内存态，用后即清
 ```
@@ -73,7 +79,25 @@ honeypot_public_hosts, honeypot_public_paths}` → `routing{key}`
 - **铁律**：payload 与 rayid 必须同响应配对（错批必 MAC 失败）；
   真 uuid 只经 Rayid 下发，绝不出现在载荷明文中
 
-## 3. 纯 Dart 加密栈
+## 3. 加密栈（原生优先，Dart 回退）
+
+### 3.1 C 原生层 crypto_core v0.2（编译进 Koo.exe）
+
+| 能力 | 实现 | 说明 |
+|---|---|---|
+| X25519 / BLAKE2b | monocypher（公有领域，恒定时间） | 替换 Dart BigInt 非恒定时间实现 |
+| AES-256-GCM | CNG BCrypt（`BCRYPT_CHAIN_MODE_GCM`） | nonce/AAD 任意长度，tag 16B |
+| 随机数 / SHA-256 | CNG（`BCryptGenRandom` / BCryptHash） | 系统首选 RNG |
+| 安全内存 | `VirtualAlloc` + **`VirtualLock` 锁页** + `SecureZeroMemory` + `VirtualUnlock` | 锁页 best-effort（工作集配额不足时放弃锁但保留擦除） |
+
+加载策略（`lib/core/crypto_core_ffi.dart`）：release 主路径 `DynamicLibrary.process()`
+（符号编译进 exe，见 `windows/runner/CMakeLists.txt`）；flutter test 场景退回
+`DynamicLibrary.open('crypto_core.dll')`（`windows/crypto_core/build.ps1` 构建产物）。
+原生不可用时 SealedBox/Rayid 自动走 3.2 的纯 Dart 路径；
+`test/native_core_test.dart` 用 RFC 7748 向量 + pycryptodome 向量 + 随机对拍
+保证两条路径逐字节一致。
+
+### 3.2 纯 Dart 回退栈
 
 | 原语 | 实现 | 兼容性锚点 |
 |---|---|---|
@@ -113,11 +137,13 @@ profile-format == 3? ──否→ 426 client_update_required
 
 ## 6. 升级路线（PoC → 工程级）
 
-1. **内存自检仪**：VirtualQueryEx + ReadProcessMemory 扫描自身进程，
-   证明 0 明文残留（与零落盘原则形成闭环自证）
-2. **C 核心**：crypto_core.dll（monocypher + Windows CNG），
-   密钥全程指针流转 + SecureZeroMemory 物理清零，替换本层纯 Dart 实现
-3. **真实只读模式**：外部注入 base URL / 路由表 / 凭证，绝不触碰 refresh 路由
+1. **内存自检仪**（已交付）：VirtualQueryEx + ReadProcessMemory 扫描自身进程，
+   真实扫描诚实呈现命中（与零落盘原则形成闭环自证）
+2. **C 核心 v0.2**（已交付）：VirtualLock 锁页安全内存 + monocypher X25519/BLAKE2b +
+   CNG AES-GCM/随机/SHA-256，编译进 exe，原生↔Dart 对拍进 CI
+3. **C 核心 v0.3**：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
+   届时内存自检恒 0 命中）+ ES256 迁 CNG（DER→raw r||s 转换层）
+4. **真实只读模式**：外部注入 base URL / 路由表 / 凭证，绝不触碰 refresh 路由
 
 已交付：红蓝对抗一键台（重放/篡改 Rayid tag/篡改 Body bht/仅盗用 Token）、
 Vault 模拟 Keystore 信封（AAD=文件名绑定）、五视图 M3E 工作台。

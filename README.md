@@ -18,7 +18,11 @@
 
 ## 特性一览
 
-### 算法链（1:1 参考实现语义，纯 Dart 实现）
+### 算法链（1:1 参考实现语义 · 原生优先，Dart 回退）
+- **crypto_core v0.2（C 原生层，编译进 exe）**：X25519/BLAKE2b 走 **monocypher**（恒定时间），
+  AES-256-GCM 走 **CNG BCrypt**，随机数/SHA-256 走 CNG；安全内存 VirtualAlloc +
+  **VirtualLock 锁页** + SecureZeroMemory 物理擦除。原生不可用时自动回退纯 Dart
+  （X25519/SealedBox/AES-GCM 均有逐字节对齐的 Dart 实现），两条路径由 CI 对拍保证一致
 - **DPoP 签名**：ES256（P-256，raw r||s 64B 签名）· claims `htm/htu/iat/jti(24B)/bht/ath`
 - **SealedBox 信封**：libsodium 兼容 `crypto_box_seal`（X25519 + XSalsa20-Poly1305，逐字节互验）
 - **Rayid 剥离**：12B nonce + 36B ct(ASCII uuid) + 16B tag 的 AES-256-GCM，
@@ -59,9 +63,12 @@ Koo.exe             :: 再开客户端工作台（或直接在服务端窗口点
 ### 方式二：源码运行
 
 ```bash
-# 依赖：Flutter stable + Windows desktop（VS2022 工具链）
+# 依赖：Flutter stable + Windows desktop（VS2022 工具链 + CMake）
 flutter pub get
-flutter test              # 43 项测试：固定向量 + 闭环 e2e + 攻击场景 + 回归 全绿
+powershell -ExecutionPolicy Bypass -File windows\crypto_core\build.ps1
+                          # 可选：构建 crypto_core.dll，让 flutter test 的
+                          # 原生对拍测试（native_core_test）真实执行（CI 同款）
+flutter test              # 固定向量 + 闭环 e2e + 攻击场景 + 回归 + 原生对拍 全绿
 flutter build windows     # 或 flutter run -d windows（客户端模式）
 ```
 
@@ -94,6 +101,7 @@ uuid/私钥/token 明文残留——真实扫描、诚实呈现命中，纯 Dart
 | `test/crypto_self_test.dart` | X25519/HSalsa20/secretbox/SealedBox/Poly1305/AES-GCM/ES256 固定向量（`tool/gen_vectors.py` 用 pynacl+pycryptodome 生成） | 无 |
 | `test/dpop_test.dart` | JWT 结构、claim 顺序、验签、篡改拒绝 | 无 |
 | `test/loop_e2e_test.dart` | 完整闭环 + 三类攻击 + 重放(含过期 iat 场景) + 426/jkt/错批 MAC | 无 |
+| `test/native_core_test.dart` | crypto_core v0.2 原生对拍：RFC 7748 向量、native↔Dart X25519/BLAKE2b 随机对拍、CNG AES-GCM ↔ pointycastle/pycryptodome 对拍、锁页内存往返 | `windows/crypto_core/build.ps1`（CI 自动构建） |
 | `tool/golden_check.dart` | （可选）外部真实样本黄金验收：真实 box 私钥解真实 payload → routing.key 一致 → GCM 解出真 uuid（26 处交叉验证） | 本机外部工作区 |
 
 ## 脱敏声明
@@ -134,8 +142,11 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 - [x] Vault（模拟 Keystore）信封演示
 - [x] 进程内存残留自检仪（VirtualQueryEx + ReadProcessMemory，真实扫描诚实呈现）
 - [x] 服务端/客户端双 GUI（同 exe 双模式，服务端可看原始请求 + 启动客户端按钮）
-- [ ] crypto_core.dll C 核心（monocypher + CNG），密钥全程指针流转 + SecureZeroMemory
-  （届时内存自检应恒 0 命中）
+- [x] crypto_core v0.2 C 核心（编译进 exe）：VirtualAlloc + **VirtualLock 锁页** +
+  SecureZeroMemory 物理擦除；monocypher X25519/BLAKE2b（恒定时间）+ CNG AES-GCM
+  + CNG 随机/SHA-256；Dart 实现保留为回退路径，native↔Dart 对拍测试进 CI
+- [ ] crypto_core v0.3：XSalsa20-Poly1305 secretbox 全原生（密钥全程 C 指针流转，
+  届时内存自检恒 0 命中）+ ES256 迁 CNG
 - [ ] 真实服务器只读模式（绝不触碰 refresh 路由）
 - [ ] 中英双语白皮书
 
