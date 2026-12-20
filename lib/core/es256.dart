@@ -27,6 +27,9 @@ class Es256KeyPair {
   /// 非 0 = CNG 句柄（此时 d 恒为零、不可导出）；0 = 纯 Dart。
   final int _handle;
 
+  /// CNG 句柄值（原生对专用；perf 基准等场景读取）。
+  int get handle => _handle;
+
   bool get isNative => _handle != 0;
 
   ECPrivateKey get privateKey => ECPrivateKey(d, _domain);
@@ -103,6 +106,11 @@ Es256KeyPair es256FromBytes({
 }
 
 ECPublicKey es256PubFromJwk(Map<String, dynamic> jwk) {
+  // 防混淆：crv/kty 必须钉死——伪造 crv（如 P-384 标签的 P-256 点）会绕过
+  // 算法白名单语义（v2.5 攻击卡 ⑥ 的教学点）
+  if (jwk['crv'] != 'P-256' || jwk['kty'] != 'EC') {
+    throw FormatException('jwk crv/kty 必须为 P-256/EC');
+  }
   final x = BigInt.parse(
       b64uDecode(jwk['x'] as String)
           .map((b) => b.toRadixString(16).padLeft(2, '0'))

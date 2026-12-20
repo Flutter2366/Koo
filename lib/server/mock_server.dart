@@ -15,6 +15,7 @@ import '../core/l10n.dart';
 import '../core/rand.dart';
 import '../core/sealedbox.dart';
 import '../core/verify_step.dart';
+import '../core/x25519.dart';
 import 'payload_template.dart';
 
 export '../core/verify_step.dart'
@@ -214,6 +215,23 @@ class MockServer {
       return;
     }
     st(t('box 公钥解码', 'box 公鑰解碼', 'box pubkey decode'), true, 'X25519 32B');
+    // 低阶点防护：任意标量乘出全零共享 = 低阶点，会话会被毒化
+    // （SealedBox 封装时必炸）。必须在注册时拒绝，而不是等到 profile。
+    final probe = x25519(randomBytes(32), boxPk);
+    var lowOrder = true;
+    for (final b in probe) {
+      if (b != 0) {
+        lowOrder = false;
+        break;
+      }
+    }
+    if (lowOrder) {
+      st(t('box 公钥检查', 'box 公鑰檢查', 'box pubkey check'), false,
+          '低阶点（全零共享密钥）');
+      rj(req, 400, {'error': 'bad_request', 'detail': 'box 公钥为低阶点'});
+      return;
+    }
+    st(t('box 公钥检查', 'box 公鑰檢查', 'box pubkey check'), true, '非低阶点');
     final ECPublicKey sigPub;
     try {
       sigPub = es256PubFromJwk(jwk);

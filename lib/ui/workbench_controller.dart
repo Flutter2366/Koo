@@ -14,6 +14,7 @@ import '../core/rayid.dart';
 import '../core/rand.dart';
 import '../core/verify_step.dart';
 import '../core/vault.dart';
+import '../core/x25519.dart';
 
 class LogEntry {
   LogEntry(this.time, this.level, this.message);
@@ -445,6 +446,129 @@ class WorkbenchController extends ChangeNotifier {
           : t('意外结果', '意外結果', 'unexpected'),
       httpStatus: res.status,
       serverDetail: _lastServerStep('DPoP 证明'),
+    );
+  }
+
+  /// 红蓝对抗 ⑤：alg 混淆——alg:none + 空签名的伪造令牌。
+  Future<AttackResult> algNoneAttack() async {
+    final r = lastReport!;
+    final header = jsonEncode(<String, dynamic>{
+      'typ': 'dpop+jwt',
+      'alg': 'none',
+      'jwk': r.jwt.headerMap['jwk'],
+    });
+    final forged =
+        '${b64uEncode(utf8.encode(header))}.${r.jwt.p}.';
+    final res = await _client().sendProfile(token: r.token, jwt: forged);
+    _captureVerify(res.verify);
+    final defended =
+        res.status == 401 && res.body.contains('device_proof_invalid');
+    log(
+      'lab',
+      'alg 混淆（alg:none + 空签名）→ HTTP ${res.status} · ${defended ? 'typ/alg 白名单拦截' : '异常'}',
+    );
+    notifyListeners();
+    return AttackResult(
+      title: t('alg 混淆（alg:none）', 'alg 混淆（alg:none）', 'alg confusion (alg:none)'),
+      defended: defended,
+      verdict: defended
+          ? t(
+              'typ/alg 白名单（仅 ES256）拦截了无签名令牌——算法降级无法绕过验签',
+              'typ/alg 白名單（僅 ES256）攔截了無簽名令牌——演算法降級無法繞過驗簽',
+              'typ/alg whitelist (ES256 only) blocked the unsigned token — downgrade cannot bypass verification',
+            )
+          : t('意外结果（应被拦截）', '意外結果（應被攔截）', 'unexpected (should have been blocked)'),
+      httpStatus: res.status,
+      serverDetail: _lastServerStep('typ/alg'),
+    );
+  }
+
+  /// 红蓝对抗 ⑥：注册伪造 crv——合法 P-256 密钥贴 P-384 标签。
+  Future<AttackResult> forgedCrvRegisterAttack() async {
+    final kp = es256Generate();
+    final jwk = <String, dynamic>{...kp.jwk(), 'crv': 'P-384'};
+    final box = b64uEncode(x25519ScalarMultBase(randomBytes(32)));
+    final res = await _client()
+        .sendRegister(<String, Object>{'jwk': jwk, 'box': box});
+    final defended = res.status == 400 && res.body.contains('bad_request');
+    log(
+      'lab',
+      '注册伪造 crv（P-384 标签）→ HTTP ${res.status} · ${defended ? 'crv/kty 白名单拦截' : '异常'}',
+    );
+    notifyListeners();
+    return AttackResult(
+      title: t('注册伪造 crv（P-384 标签）', '註冊偽造 crv（P-384 標籤）',
+          'register with forged crv (P-384 label)'),
+      defended: defended,
+      verdict: defended
+          ? t(
+              'crv/kty 钉死为 P-256/EC——贴错曲线标签的密钥直接拒绝（防算法混淆）',
+              'crv/kty 釘死為 P-256/EC——貼錯曲線標籤的密鑰直接拒絕（防演算法混淆）',
+              'crv/kty pinned to P-256/EC — mislabeled curve keys are rejected outright (anti-confusion)',
+            )
+          : t('意外结果（应被拦截）', '意外結果（應被攔截）', 'unexpected (should have been blocked)'),
+      httpStatus: res.status,
+    );
+  }
+
+  /// 红蓝对抗 ⑦：iat 时钟漂移——签名合法但时间戳出窗 ±30s。
+  Future<AttackResult> iatSkewAttack() async {
+    final r = lastReport!;
+    final skew = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 31;
+    final jwt = identity!.dpopSigner(config).sign(
+          htm: 'GET',
+          htu: config.routeUrl(origin, 'profile'),
+          accessToken: r.token,
+          iatOverride: skew,
+        );
+    final res = await _client().sendProfile(token: r.token, jwt: jwt);
+    _captureVerify(res.verify);
+    final defended =
+        res.status == 401 && res.body.contains('device_proof_invalid');
+    log(
+      'lab',
+      'iat 时钟漂移（-31s 出窗）→ HTTP ${res.status} · ${defended ? 'iat 时间窗拦截' : '异常'}',
+    );
+    notifyListeners();
+    return AttackResult(
+      title: t('iat 时钟漂移（-31s）', 'iat 時鐘漂移（-31s）', 'iat clock skew (-31s)'),
+      defended: defended,
+      verdict: defended
+          ? t(
+              '签名完全合法，但 iat 偏差 31s 超出 ±30s 窗口——重放窗口被时间绑定收紧',
+              '簽名完全合法，但 iat 偏差 31s 超出 ±30s 窗口——重放窗口被時間綁定收緊',
+              'signature perfectly valid, but iat is 31s outside the ±30s window — the replay window is time-bound',
+            )
+          : t('意外结果（应被拦截）', '意外結果（應被攔截）', 'unexpected (should have been blocked)'),
+      httpStatus: res.status,
+      serverDetail: _lastServerStep('iat'),
+    );
+  }
+
+  /// 红蓝对抗 ⑧：低阶点注册毒化——全零 box 公钥。
+  Future<AttackResult> lowOrderRegisterAttack() async {
+    final kp = es256Generate();
+    final res = await _client().sendRegister(<String, Object>{
+      'jwk': kp.jwk(),
+      'box': b64uEncode(Uint8List(32)),
+    });
+    final defended = res.status == 400 && res.body.contains('bad_request');
+    log(
+      'lab',
+      '低阶点注册（全零 box 公钥）→ HTTP ${res.status} · ${defended ? '注册时拒绝（会话不被毒化）' : '异常'}',
+    );
+    notifyListeners();
+    return AttackResult(
+      title: t('低阶点注册毒化', '低階點註冊毒化', 'low-order-point registration poisoning'),
+      defended: defended,
+      verdict: defended
+          ? t(
+              '全零 box 公钥会在 SealedBox 封装时炸出全零共享密钥——注册时直接拒绝，会话不被毒化',
+              '全零 box 公鑰會在 SealedBox 封裝時炸出全零共享密鑰——註冊時直接拒絕，會話不被毒化',
+              'an all-zero box key would explode into an all-zero shared secret at SealedBox time — rejected at registration, session never poisoned',
+            )
+          : t('意外结果（应被拦截）', '意外結果（應被攔截）', 'unexpected (should have been blocked)'),
+      httpStatus: res.status,
     );
   }
 

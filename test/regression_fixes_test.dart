@@ -3,11 +3,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koo/core/b64url.dart';
+import 'package:koo/core/es256.dart';
 import 'package:koo/core/koo_client.dart';
 import 'package:koo/core/memory_scanner.dart';
+import 'package:koo/core/perf_bench.dart';
 import 'package:koo/core/protocol_config.dart';
+import 'package:koo/core/rand.dart';
 import 'package:koo/core/sealedbox.dart';
 import 'package:koo/core/secretbox.dart' show SecretBoxError;
+import 'package:koo/core/x25519.dart';
 import 'package:koo/server/mock_server.dart';
 
 /// 针对 2.0.x 审查发现缺陷的回归测试：
@@ -87,6 +92,46 @@ void main() {
         expect(body.contains('internal'), isFalse, reason: entry.key);
       }
       http.close();
+    });
+
+    test('v2.5 注册伪造 crv（P-384 标签的 P-256 密钥）→ 400（防算法混淆）', () async {
+      final kp = es256Generate();
+      final jwk = <String, dynamic>{...kp.jwk(), 'crv': 'P-384'};
+      final res = await newClient().sendRegister(<String, Object>{
+        'jwk': jwk,
+        'box': b64uEncode(x25519ScalarMultBase(randomBytes(32))),
+      });
+      expect(res.status, 400);
+      expect(res.body.contains('bad_request'), isTrue);
+      // 服务端会话池不应增长
+      final health = await newClient().health();
+      expect((health['sessions'] as num).toInt(), 0);
+    });
+
+    test('v2.5 低阶点 box 公钥注册 → 400（会话不被毒化）', () async {
+      final kp = es256Generate();
+      final res = await newClient().sendRegister(<String, Object>{
+        'jwk': kp.jwk(),
+        'box': b64uEncode(Uint8List(32)), // 全零 = 低阶点
+      });
+      expect(res.status, 400);
+      expect(res.body.contains('bad_request'), isTrue);
+      final health = await newClient().health();
+      expect((health['sessions'] as num).toInt(), 0);
+    });
+
+    test('v2.5 性能基准冒烟：4 行结果、µs 均为正、可用性与 CryptoCore 一致', () {
+      final rows = runPerfBench();
+      expect(rows, hasLength(4));
+      for (final row in rows) {
+        expect(row.dartUsPerOp, greaterThan(0), reason: row.label);
+        if (row.nativeAvailable) {
+          expect(row.nativeUsPerOp, isNotNull, reason: row.label);
+          expect(row.nativeUsPerOp!, greaterThan(0), reason: row.label);
+        } else {
+          expect(row.nativeUsPerOp, isNull, reason: row.label);
+        }
+      }
     });
 
     test('判定链每请求独立：401 请求的失败链保留为「最近一次完成请求」快照', () async {

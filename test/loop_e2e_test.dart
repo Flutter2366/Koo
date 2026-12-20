@@ -73,6 +73,37 @@ void main() {
     }
   });
 
+  test('v2.5 alg 混淆（alg:none + 空签名）→ 401 device_proof_invalid', () async {
+    final identity = KooDeviceIdentity.generate();
+    final report = await newClient().runFullLoop(identity: identity);
+    final header = jsonEncode(<String, dynamic>{
+      'typ': 'dpop+jwt',
+      'alg': 'none',
+      'jwk': report.jwt.headerMap['jwk'],
+    });
+    final forged = '${b64uEncode(utf8.encode(header))}.${report.jwt.p}.';
+    final res = await newClient()
+        .sendProfile(token: report.token, jwt: forged);
+    expect(res.status, 401);
+    expect(res.body.contains('device_proof_invalid'), isTrue);
+  });
+
+  test('v2.5 iat 时钟漂移（-31s 出窗）→ 401 device_proof_invalid', () async {
+    final identity = KooDeviceIdentity.generate();
+    final report = await newClient().runFullLoop(identity: identity);
+    final skewed = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 31;
+    final jwt = identity.dpopSigner(config).sign(
+          htm: 'GET',
+          htu: config.routeUrl('http://127.0.0.1:${server.port}', 'profile'),
+          accessToken: report.token,
+          iatOverride: skewed,
+        );
+    final res = await newClient()
+        .sendProfile(token: report.token, jwt: jwt);
+    expect(res.status, 401);
+    expect(res.body.contains('iat'), isTrue);
+  });
+
   test('health 探活：无凭证可访问并返回会话池指标', () async {
     await newClient().runFullLoop();
     final health = await newClient().health();

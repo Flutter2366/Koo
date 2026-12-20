@@ -19,6 +19,10 @@ class _AttackLabViewState extends State<AttackLabView> {
   AttackResult? _tamperTagRes;
   AttackResult? _tamperBodyRes;
   AttackResult? _theftRes;
+  AttackResult? _algNoneRes;
+  AttackResult? _crvRes;
+  AttackResult? _iatRes;
+  AttackResult? _lowOrderRes;
   ManualOpenResult? _manualRes;
   VaultDemo? _vaultRes;
 
@@ -59,9 +63,9 @@ class _AttackLabViewState extends State<AttackLabView> {
         const SizedBox(height: 4),
         Text(
           L10n.t(
-            '三个经典攻击场景一键复现；绿色盾牌 = 防御成功拦截，红色 = 意外。',
-            '三個經典攻擊場景一鍵復現；綠色盾牌 = 防禦成功攔截，紅色 = 意外。',
-            'Reproduce three classic attacks in one click; green shield = blocked, red = unexpected.',
+            '八个经典攻击场景一键复现；绿色盾牌 = 防御成功拦截，红色 = 意外。',
+            '八個經典攻擊場景一鍵復現；綠色盾牌 = 防禦成功攔截，紅色 = 意外。',
+            'Reproduce eight classic attacks in one click; green shield = blocked, red = unexpected.',
           ),
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
@@ -148,6 +152,89 @@ class _AttackLabViewState extends State<AttackLabView> {
                   final res = await c.bearerTheftAttack();
                   setState(() => _theftRes = res);
                 },
+        ),
+        _attackCard(
+          context,
+          icon: Icons.trending_down,
+          title: L10n.t(
+            '⑤ alg 混淆（alg:none + 空签名）',
+            '⑤ alg 混淆（alg:none + 空簽名）',
+            '⑤ Algorithm confusion (alg:none + empty signature)',
+          ),
+          desc: L10n.t(
+            '把合法令牌的头部改为 alg:none、签名段清空 —— typ/alg 白名单（仅 ES256）必须拦截。',
+            '把合法令牌的頭部改為 alg:none、簽名段清空 —— typ/alg 白名單（僅 ES256）必須攔截。',
+            'Rewrites a valid token header to alg:none and clears the signature — the typ/alg whitelist (ES256 only) must block it.',
+          ),
+          result: _algNoneRes,
+          onPressed: _needReport
+              ? null
+              : () async {
+                  final res = await c.algNoneAttack();
+                  setState(() => _algNoneRes = res);
+                },
+        ),
+        _attackCard(
+          context,
+          icon: Icons.label_important,
+          title: L10n.t(
+            '⑥ 注册伪造 crv（P-384 标签）',
+            '⑥ 註冊偽造 crv（P-384 標籤）',
+            '⑥ Register with forged crv (P-384 label)',
+          ),
+          desc: L10n.t(
+            '拿合法 P-256 密钥贴 P-384 曲线标签注册 —— crv/kty 钉死校验必须拒绝（防算法混淆）。',
+            '拿合法 P-256 密鑰貼 P-384 曲線標籤註冊 —— crv/kty 釘死校驗必須拒絕（防演算法混淆）。',
+            'Registers a valid P-256 key labeled as P-384 — the pinned crv/kty check must reject it (anti-confusion).',
+          ),
+          result: _crvRes,
+          onPressed: _needReport
+              ? null
+              : () async {
+                  final res = await c.forgedCrvRegisterAttack();
+                  setState(() => _crvRes = res);
+                },
+        ),
+        _attackCard(
+          context,
+          icon: Icons.schedule,
+          title: L10n.t(
+            '⑦ iat 时钟漂移（-31s 出窗）',
+            '⑦ iat 時鐘漂移（-31s 出窗）',
+            '⑦ iat clock skew (-31s out of window)',
+          ),
+          desc: L10n.t(
+            '签名完全合法，仅把 iat 拨回 31 秒 —— ±30s 时间窗必须拒绝，收紧重放窗口。',
+            '簽名完全合法，僅把 iat 撥回 31 秒 —— ±30s 時間窗必須拒絕，收緊重放窗口。',
+            'A perfectly valid signature with iat wound back 31s — the ±30s window must reject, tightening the replay window.',
+          ),
+          result: _iatRes,
+          onPressed: _needReport
+              ? null
+              : () async {
+                  final res = await c.iatSkewAttack();
+                  setState(() => _iatRes = res);
+                },
+        ),
+        _attackCard(
+          context,
+          icon: Icons.warning_amber,
+          title: L10n.t(
+            '⑧ 低阶点注册毒化（全零 box 公钥）',
+            '⑧ 低階點註冊毒化（全零 box 公鑰）',
+            '⑧ Low-order-point registration poisoning (all-zero box key)',
+          ),
+          desc: L10n.t(
+            '用全零 box 公钥注册毒化会话 —— 服务端必须在注册时拒绝，而不是等到封装 SealedBox 时炸掉。',
+            '用全零 box 公鑰註冊毒化會話 —— 伺服器必須在註冊時拒絕，而不是等到封裝 SealedBox 時炸掉。',
+            'Registers an all-zero box key to poison the session — the server must reject at registration, not explode later at SealedBox time.',
+          ),
+          result: _lowOrderRes,
+          onPressed: () async {
+            // 低阶点攻击只需要注册，不依赖已完成的链路
+            final res = await c.lowOrderRegisterAttack();
+            setState(() => _lowOrderRes = res);
+          },
         ),
         const SizedBox(height: 16),
         Text(

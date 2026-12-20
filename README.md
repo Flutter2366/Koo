@@ -66,8 +66,8 @@ sequenceDiagram
 | **流程链路** | 客户端/服务端双侧节点图：注册 → DPoP 签名 → 零信任验签 → 动静分离下发 → 解封 → uuid，每节点实测 µs 耗时，支持**按真实耗时重放动画**与**单步点亮** |
 | **字节解剖** | JWT 三段色条（可点看解码 JSON）、SealedBox epk/tag/ct 切片、Rayid 12+36+16 切片（可点看偏移/HEX/SHA-256 摘要），敏感值按住查看 |
 | **服务端视角** | 服务端健康指标（health 探活：会话数/jti 缓存/routing.key 轮换次数）+ 最近请求的**零信任验签判定链**（经 `x-koo-trace` 响应头跨进程回传） |
-| **红蓝对抗台** | 一键复现：**重放攻击**（复用 jti → 401 Replay Detected）、**篡改 Rayid tag**（GCM 拒绝零明文）、**篡改 Body 1 字节**（bht 绑定拒绝）、**仅盗用 Token**（缺 DPoP 证明拒收）+ 手动解封试验台（自己改 rayid/key 试）+ Vault 信封演示 |
-| **内存演示** | 进程内存残留自检仪：VirtualQueryEx + ReadProcessMemory 扫描自己进程搜明文特征，实时呈现命中；v0.4 起密钥类明文恒 0 命中 + C 核心原生擦除/原语演练卡 |
+| **红蓝对抗台** | 一键复现八个攻击：**重放**（jti → 401）、**篡改 Rayid tag**（GCM 拒绝）、**篡改 Body**（bht 拒绝）、**仅盗用 Token**（缺证明拒收）、**alg 混淆**（alg:none + 空签名 → 401）、**注册伪造 crv**（P-384 标签 → 400 防算法混淆）、**iat 时钟漂移**（-31s 出窗 → 401）、**低阶点注册毒化**（全零 box 公钥 → 400）+ 手动解封试验台 + Vault 信封演示 |
+| **内存演示** | 进程内存残留自检仪（真实扫描诚实呈现；v0.4 起密钥类明文恒 0 命中）+ C 核心原生擦除/原语演练卡 + **原生 vs Dart 性能对比卡**（X25519/AES-GCM/ES256/SHA-256 四项并排计时） |
 | **运行日志** | 毫秒时间戳、级别染色、等宽输出（全内存，不落盘） |
 
 ### 架构与工程细节
@@ -171,23 +171,6 @@ lib/
    ├─ anatomy_widgets.dart  workbench_controller.dart
 test/  tool/                      # 测试与工具（tool/koo_server.dart 为无头 CLI 备选）
 ```
-
-## 路线图
-
-- [x] 红蓝对抗一键台（重放 / 篡改×2 / 仅盗用 Token）
-- [x] Vault（模拟 Keystore）信封演示
-- [x] 进程内存残留自检仪（VirtualQueryEx + ReadProcessMemory，真实扫描诚实呈现）
-- [x] 服务端/客户端双 GUI（同 exe 双模式，服务端可看原始请求 + 启动客户端按钮）
-- [x] crypto_core v0.2 C 核心（编译进 exe）：VirtualAlloc + **VirtualLock 锁页** +
-  SecureZeroMemory 物理擦除；monocypher X25519/BLAKE2b（恒定时间）+ CNG AES-GCM
-  + CNG 随机/SHA-256；Dart 实现保留为回退路径，native↔Dart 对拍测试进 CI
-- [x] crypto_core v0.3：XSalsa20-Poly1305 **secretbox 与 SealedBox 全合成原生**
-  （esk/shared/boxkey/nonce 运算中间量全部 C 内产生并擦除，与 libsodium 逐字节互验）
-  + ES256 迁 CNG 句柄（d 不可导出，签名经 pointycastle 交叉验证）
-- [x] crypto_core v0.4：**长期密钥句柄化**——DPoP d 由 CNG 直接生成（d 从不诞生）、
-  box sk 存 C 缓冲 keybox（解封走 `koo_sealedbox_open_h`），密钥类明文内存自检恒 0 命中；
-  ES256 验签迁 CNG（公钥导入 + BCryptVerifySignature）
-- [x] 中英双语白皮书（[ARCHITECTURE.md](ARCHITECTURE.md) / [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md)）
 
 ## 发布流程（维护者）
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../core/b64url.dart';
 import '../core/l10n.dart';
 import '../core/crypto_core_ffi.dart';
 import '../core/memory_scanner.dart';
+import '../core/perf_bench.dart';
 import 'anatomy_widgets.dart';
 import 'workbench_controller.dart';
 
@@ -32,6 +34,9 @@ class _MemoryViewState extends State<MemoryView> {
   String? _nativeAfterWipe;
   bool? _nativeVerified;
   String? _nativePrimitives;
+  List<PerfRow>? _perfRows;
+  bool _perfBusy = false;
+  String? _perfError;
   double _progress = 0;
   int _scannedMb = 0;
   MemoryScanSession? _session;
@@ -124,6 +129,29 @@ class _MemoryViewState extends State<MemoryView> {
         'native wipe demo · verified $_nativeVerified · $primitives',
       ),
     );
+  }
+
+  Future<void> _runPerf() async {
+    setState(() {
+      _perfBusy = true;
+      _perfError = null;
+    });
+    try {
+      // Isolate 内执行：基准循环不阻塞 UI（原生符号进程全局，可用）
+      final rows = await Isolate.run(runPerfBench);
+      if (!mounted) return;
+      setState(() => _perfRows = rows);
+      widget.controller.log(
+        'lab',
+        t('性能对比完成：${rows.length} 项', '效能對比完成：${rows.length} 項',
+            'perf comparison done: ${rows.length} rows'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _perfError = e.toString());
+    } finally {
+      if (mounted) setState(() => _perfBusy = false);
+    }
   }
 
   Future<void> _scan() async {
@@ -367,6 +395,102 @@ class _MemoryViewState extends State<MemoryView> {
           ),
           const SizedBox(height: 12),
         ],
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.speed, size: 18, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        t(
+                          'C 核心收益 · 原生 vs Dart 性能对比',
+                          'C 核心收益 · 原生 vs Dart 效能對比',
+                          'C core benefit · native vs Dart benchmark',
+                        ),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  t(
+                    '同一原语、相同输入，各跑固定次数取平均（教学演示级基准，非严格测试）。',
+                    '同一原語、相同輸入，各跑固定次數取平均（教學演示級基準，非嚴格測試）。',
+                    'Same primitive, same inputs, fixed iteration counts averaged (demo-grade benchmark, not rigorous).',
+                  ),
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _perfBusy
+                      ? null
+                      : () => _runPerf(),
+                  icon: _perfBusy
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow, size: 18),
+                  label: Text(
+                    _perfBusy
+                        ? t('基准运行中…', '基準運行中…', 'benchmarking…')
+                        : t('运行对比基准（约 2-3 秒）', '運行對比基準（約 2-3 秒）',
+                            'run benchmark (about 2-3s)'),
+                  ),
+                ),
+                if (_perfError != null) ...[
+                  const SizedBox(height: 8),
+                  _box(context, ok: false, text: '基准失败：$_perfError'),
+                ],
+                if (_perfRows != null) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Expanded(child: SizedBox()),
+                      _perfHead(t('原生', '原生', 'native')),
+                      _perfHead(t('Dart', 'Dart', 'Dart')),
+                      _perfHead(t('加速比', '加速比', 'speedup')),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  for (final row in _perfRows!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              row.label,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          _perfCell(row.nativeAvailable
+                              ? _us(row.nativeUsPerOp)
+                              : t('不可用', '不可用', 'N/A')),
+                          _perfCell(_us(row.dartUsPerOp)),
+                          _perfCell(
+                            row.speedup == null
+                                ? '—'
+                                : '×${row.speedup!.toStringAsFixed(2)}',
+                            highlight: row.speedup != null,
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         if (_result != null) ...[
           const SizedBox(height: 12),
           Card(
@@ -447,6 +571,44 @@ class _MemoryViewState extends State<MemoryView> {
       label: Text(label, style: const TextStyle(fontSize: 12)),
       onSelected: on,
     );
+  }
+
+  Widget _perfHead(String text) {
+    return SizedBox(
+      width: 86,
+      child: Text(
+        text,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+            color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    );
+  }
+
+  Widget _perfCell(String text, {bool highlight = false}) {
+    return SizedBox(
+      width: 86,
+      child: Text(
+        text,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+          fontFamily: 'Consolas',
+          fontSize: 11.5,
+          fontWeight: highlight ? FontWeight.bold : null,
+          color: highlight
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
+  }
+
+  String _us(double? v) {
+    if (v == null) return '—';
+    if (v >= 10000) return '${(v / 1000).toStringAsFixed(1)} ms';
+    return '${v.toStringAsFixed(1)} µs';
   }
 
   Widget _box(BuildContext context, {required bool ok, required String text}) {
