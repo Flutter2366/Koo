@@ -154,7 +154,7 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
   + ES256 迁 CNG 句柄（d 不可导出，签名经 pointycastle 交叉验证）
 - [ ] crypto_core v0.4：长期密钥句柄化（box sk / DPoP d 全程 C 指针持有，
   届时内存自检恒 0 命中）
-- [ ] 中英双语白皮书
+- [x] 中英双语白皮书（[ARCHITECTURE.md](ARCHITECTURE.md) / [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md)）
 
 ## 发布流程（维护者）
 

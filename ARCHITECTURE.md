@@ -1,5 +1,7 @@
 # Koo 架构白皮书（PoC 版）
 
+> English edition: [ARCHITECTURE_EN.md](ARCHITECTURE_EN.md)
+
 ## 1. 分层架构
 
 ```
