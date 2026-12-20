@@ -146,6 +146,24 @@ void main() {
     });
   });
 
+  group('协议版本单一来源（v2.5.1）', () {
+    test('默认 config：user-agent 与 x-koo-version 同源于 kKooClientVersion', () {
+      final cfg = const KooProtocolConfig();
+      expect(cfg.userAgent, contains(cfg.versionValue));
+      expect(cfg.userAgent, endsWith('(${cfg.buildValue})'));
+      expect(cfg.versionValue, kKooClientVersion);
+    });
+    test('withAppVersion：运行时注入版本与 build 严格生效', () {
+      final cfg = KooProtocolConfig.withAppVersion('9.9.9', build: '7');
+      expect(cfg.userAgent, 'Koo-Demo-Client/9.9.9(7)');
+      expect(cfg.versionValue, '9.9.9');
+      expect(cfg.buildValue, '7');
+      // 其余协议常量不受影响
+      expect(cfg.profileFormat, '3');
+      expect(cfg.aadLabel, 'koo/profile/3/rayid');
+    });
+  });
+
   group('内存扫描', () {
     test('cancel() 经 worker 取消口生效（握手修复）', () async {
       // 多模式放大单字节扫描成本，确保取消前的扫描持续 >1s，

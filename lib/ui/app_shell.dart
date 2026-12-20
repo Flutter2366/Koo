@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/l10n.dart';
+import '../core/protocol_config.dart';
 import '../core/runtime_mode.dart';
 import 'anatomy_view.dart';
 import 'anatomy_widgets.dart' show RoleBadge;
@@ -17,14 +18,19 @@ import 'workbench_controller.dart';
 /// 服务端地址/状态/[启动服务端]/[一键全链路] 在 AppBar 下方的
 /// Wrap 控制条里——任意窗宽都不会溢出重叠。
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  // 构造器携带运行时注入的协议版本 config，无法 const
+  // ignore: prefer_const_constructors_in_immutables
+  AppShell({super.key, required this.config});
+
+  final KooProtocolConfig config;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  late final WorkbenchController _controller = WorkbenchController();
+  late final WorkbenchController _controller =
+      WorkbenchController(config: widget.config);
   late final TextEditingController _endpointCtrl = TextEditingController(
     text: '127.0.0.1:5577',
   );

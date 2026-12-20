@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/l10n.dart';
+import '../core/protocol_config.dart';
 
 import '../core/runtime_mode.dart';
 import '../server/mock_server.dart';
@@ -15,14 +16,18 @@ import 'theme_picker.dart';
 /// 只做真实服务器该做的事：接收请求 → 真实验证 → 展示客户端发来的
 /// 数据与判定结果；不承担任何客户端侧的算法演示。
 class ServerHome extends StatefulWidget {
-  const ServerHome({super.key});
+  // 构造器携带运行时注入的协议版本 config，无法 const
+  // ignore: prefer_const_constructors_in_immutables
+  ServerHome({super.key, required this.config});
+
+  final KooProtocolConfig config;
 
   @override
   State<ServerHome> createState() => _ServerHomeState();
 }
 
 class _ServerHomeState extends State<ServerHome> {
-  final MockServer _server = MockServer();
+  late final MockServer _server = MockServer(config: widget.config);
   late int _port = 0;
   bool _started = false;
   String? _bindError;

@@ -174,7 +174,9 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 
 ## 发布流程（维护者）
 
-1. 需要时改 `pubspec.yaml` version
+1. 需要时改 `pubspec.yaml` version（并同步 `lib/core/protocol_config.dart` 的
+   `kKooClientVersion` 回退常量——GUI 主路径经 package_info_plus 自动注入，
+   此常量仅供纯 Dart CLI 与测试回退）
 2. `flutter test` 全绿 → `flutter analyze` 0 issue
 3. `flutter build windows --release`
 4. 打包产物（保持仓库单一文件夹，zip 放仓库外）：

@@ -156,7 +156,10 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
 
 ## Releasing (maintainers)
 
-1. Bump `pubspec.yaml` version if needed
+1. Bump `pubspec.yaml` version if needed (and sync the `kKooClientVersion`
+   fallback constant in `lib/core/protocol_config.dart` — the GUI main path
+   injects the real version via package_info_plus automatically; the constant
+   only serves the pure-Dart CLI and tests)
 2. `flutter test` green → `flutter analyze` clean
 3. `flutter build windows --release`
 4. Package (keep the repo single-folder; zip goes outside it):
