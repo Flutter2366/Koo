@@ -9,14 +9,14 @@ import 'dart:typed_data';
 /// 真实值仅可在本地开发环境通过构造参数注入（见 tool/golden_check.dart）。
 class KooProtocolConfig {
   const KooProtocolConfig({
-    this.apiPrefix = '/api/cli/xdd',
+    this.apiPrefix = '/api/koo/v1',
     this.routes = const {
-      'register': 'r7qk2m9x',
-      'summary': 'x4pez8qt',
-      'profile': 'd3jlk7p2',
-      'devices': 'y8tpke05',
-      'health': 'h3a1th9x',
-      'refresh': 'z2qlk04a', // 仅占位：本 PoC 不实现 refresh 调用
+      'register': 'register',
+      'summary': 'summary',
+      'profile': 'profile',
+      'devices': 'devices',
+      'health': 'health',
+      'refresh': 'refresh', // 仅占位：本 PoC 不实现 refresh 调用
     },
     this.clientKey =
         '9c2ad7f1e04b3d5a8c6f01e2b4d7a9c3f5e8b1d4a7c0e3f6b9d2c5e8a1b4d7f0',

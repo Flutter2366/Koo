@@ -49,6 +49,9 @@ class _AppShellState extends State<AppShell> {
       _endpointCtrl.text = connect;
       _controller.setEndpoint(connect);
     }
+    // F5 = 一键全链路。全局硬件级监听：不依赖焦点树，
+    // 点击页面任何元素/输入框后热键依然可用。
+    HardwareKeyboard.instance.addHandler(_onKey);
     // 真正一键：启动即探活，离线（仅本机回环）则自动拉起服务端窗口
     () async {
       await _controller.pingServer();
@@ -58,8 +61,19 @@ class _AppShellState extends State<AppShell> {
     }();
   }
 
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.f5 &&
+        !_controller.running) {
+      _run();
+      return true;
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _endpointCtrl.dispose();
     _controller.shutdownSpawnedServer();
     _controller.dispose();
@@ -86,6 +100,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   @override
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
@@ -93,11 +108,14 @@ class _AppShellState extends State<AppShell> {
         title: Row(
           children: [
             RoleBadge(
-                label: t('客户端', '客戶端', 'Client'),
-                icon: Icons.desktop_windows),
+              label: t('客户端', '客戶端', 'Client'),
+              icon: Icons.desktop_windows,
+            ),
             const SizedBox(width: 12),
-            Text(t('koo · 信封算法工作台', 'koo · 信封演算法工作臺',
-                'koo · Envelope Algorithm Workbench')),
+            Text(
+              t('koo · 信封算法工作台', 'koo · 信封演算法工作臺',
+                  'koo · Envelope Algorithm Workbench'),
+            ),
           ],
         ),
         actions: [
@@ -193,42 +211,35 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       ),
-      body: CallbackShortcuts(
-        bindings: <SingleActivator, VoidCallback>{
-          // F5 = 执行全链路（也方便自动化/演示，无需鼠标）
-          const SingleActivator(LogicalKeyboardKey.f5): _run,
-        },
-        child: Focus(
-          autofocus: true,
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) => Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: (i) => setState(() => _index = i),
-                  labelType: NavigationRailLabelType.all,
-                  minWidth: 88,
-                  destinations: [
-                    for (final d in _destinations)
-                      NavigationRailDestination(
-                        icon: Icon(d.$1, size: 22),
-                        selectedIcon: Icon(d.$1, size: 22),
-                        label: Text(
-                          d.$2,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                      ),
-                  ],
-                ),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: cs.outlineVariant.withValues(alpha: 0.6),
-                ),
-                Expanded(
-                  child: IndexedStack(
-                    index: _index,
+      body: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              labelType: NavigationRailLabelType.all,
+              minWidth: 88,
+              destinations: [
+                for (final d in _destinations)
+                  NavigationRailDestination(
+                    icon: Icon(d.$1, size: 22),
+                    selectedIcon: Icon(d.$1, size: 22),
+                    label: Text(
+                      d.$2,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+              ],
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: cs.outlineVariant.withValues(alpha: 0.6),
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: _index,
                 children: [
                   FlowView(controller: _controller),
                   AnatomyView(controller: _controller),
@@ -238,11 +249,9 @@ class _AppShellState extends State<AppShell> {
                   LogView(controller: _controller),
                   SettingsView(config: _controller.config),
                 ],
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
