@@ -10,7 +10,7 @@
 > **Clone-and-run · offline capable · zero external dependencies · fully
 > sanitized**.
 >
-> License: **GPL-3.0** · See [CHANGELOG.md](CHANGELOG.md) for the current version.
+> License: **GPL-3.0** · See [Releases](../../releases) for version updates.
 
 ## Screenshots
 
@@ -139,14 +139,15 @@ test/  tool/                      # tests & tools (tool/koo_server.dart = headle
 
 ## Releasing (maintainers)
 
-1. Update `CHANGELOG.md` (Keep a Changelog) and bump `pubspec.yaml` if needed
+1. Bump `pubspec.yaml` version if needed
 2. `flutter test` green → `flutter analyze` clean
 3. `flutter build windows --release`
 4. Package (keep the repo single-folder; zip goes outside it):
    `tar -a -cf ../Koo-<ver>-win-x64.zip -C build/windows/x64/runner/Release .`
 5. `git tag -a v<ver> -m "…"` → `git push origin main --tags`
-6. GitHub Releases (or `gh release create v<ver> ../Koo-<ver>-win-x64.zip`,
-   notes taken from the matching CHANGELOG section)
+6. Write the release notes on the GitHub Releases page (pushing the tag makes
+   `release.yml` build & publish automatically; or
+   `gh release create v<ver> ../Koo-<ver>-win-x64.zip` manually)
 
 ## Known limitations
 

@@ -7,7 +7,7 @@
 > 的攻防闭环：本地回环模拟服务端、六视图看板、红蓝对抗一键台。
 > **克隆即跑、离线可用、零外部依赖、全脱敏**。
 >
-> License: **GPL-3.0** · 当前版本见 [CHANGELOG.md](CHANGELOG.md)
+> License: **GPL-3.0** · 版本更新见 [Releases](../../releases)
 
 ## 界面速览
 
@@ -141,14 +141,14 @@ test/  tool/                      # 测试与工具（tool/koo_server.dart 为�
 
 ## 发布流程（维护者）
 
-1. 更新 `CHANGELOG.md`（Keep a Changelog 格式）+ 需要时改 `pubspec.yaml` version
+1. 需要时改 `pubspec.yaml` version
 2. `flutter test` 全绿 → `flutter analyze` 0 issue
 3. `flutter build windows --release`
 4. 打包产物（保持仓库单一文件夹，zip 放仓库外）：
    `tar -a -cf ../Koo-<版本>-win-x64.zip -C build/windows/x64/runner/Release .`
 5. `git tag -a v<版本> -m "…"` → `git push origin main --tags`
-6. GitHub Releases 页（或 `gh release create v<版本> ../Koo-<版本>-win-x64.zip`
-   ，notes 直接取 CHANGELOG 对应小节）
+6. GitHub Releases 页写本次更新日志（tag 推送后 `release.yml` 自动构建发布，
+   或 `gh release create v<版本> ../Koo-<版本>-win-x64.zip` 手动发）
 
 ## License
 
