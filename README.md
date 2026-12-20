@@ -1,7 +1,6 @@
 # Koo · 信封算法工作台（Flutter Windows PoC）
 
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-**简体中文** · [English](README_EN.md)
+**简体中文** · [English](README_EN.md) · [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 > 现代客户端安全架构的**开源交互式教学参考台**（Windows 桌面端）。
 > 完整可视化演练 **DPoP (RFC 9449) 动态签名 + SealedBox 匿名信封 + AES-GCM 载荷剥离**

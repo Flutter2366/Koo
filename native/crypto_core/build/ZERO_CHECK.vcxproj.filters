@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\Administrator\Desktop\koo\koo\native\crypto_core\build\CMakeFiles\2ea3c4e41fa66a1f25761385794af236\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{AD675318-6F82-3044-A3E3-91D93CF3A62A}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

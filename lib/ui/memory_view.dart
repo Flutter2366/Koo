@@ -39,10 +39,8 @@ class _MemoryViewState extends State<MemoryView> {
     final patterns = <String, List<int>>{
       if (_scanUuid) 'uuid(36B ASCII)': utf8.encode(r.uuid),
       if (_scanBoxSk) 'box 私钥(32B)': id.boxSk,
-      if (_scanToken)
-        'access_token(ASCII)': utf8.encode(r.token),
-      if (_scanRoutingKey)
-        'routing.key(32B 原始)': b64uDecode(r.routingKey),
+      if (_scanToken) 'access_token(ASCII)': utf8.encode(r.token),
+      if (_scanRoutingKey) 'routing.key(32B 原始)': b64uDecode(r.routingKey),
     };
     setState(() {
       _scanning = true;
@@ -51,14 +49,17 @@ class _MemoryViewState extends State<MemoryView> {
       _error = null;
     });
     try {
-      final session = startMemoryScan(patterns: patterns, onProgress: (frac, bytes) {
-        if (mounted) {
-          setState(() {
-            _progress = frac;
-            _scannedMb = bytes ~/ 1048576;
-          });
-        }
-      });
+      final session = startMemoryScan(
+        patterns: patterns,
+        onProgress: (frac, bytes) {
+          if (mounted) {
+            setState(() {
+              _progress = frac;
+              _scannedMb = bytes ~/ 1048576;
+            });
+          }
+        },
+      );
       _session = session;
       final result = await session.result;
       if (!mounted) return;
@@ -66,8 +67,10 @@ class _MemoryViewState extends State<MemoryView> {
         _result = result;
         _progress = 1;
       });
-      widget.controller.log('lab',
-          '内存扫描 · ${result.scannedBytes ~/ 1048576}MB / ${result.regions} 区域 · ${result.elapsedMs}ms · 命中 ${result.hits.length} 处');
+      widget.controller.log(
+        'lab',
+        '内存扫描 · ${result.scannedBytes ~/ 1048576}MB / ${result.regions} 区域 · ${result.elapsedMs}ms · 命中 ${result.hits.length} 处',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -84,14 +87,23 @@ class _MemoryViewState extends State<MemoryView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(t('进程内存残留自检仪（自证清白演示）', '行程記憶體殘留自檢儀（自證清白演示）', 'Process memory residue self-check (transparency demo)'),
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold)),
+        Text(
+          t(
+            '进程内存残留自检仪（自证清白演示）',
+            '行程記憶體殘留自檢儀（自證清白演示）',
+            'Process memory residue self-check (transparency demo)',
+          ),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 4),
         Text(
-          t('用 VirtualQueryEx + ReadProcessMemory 扫描自己进程的 COMMIT+PRIVATE 可读写区，搜索下列明文特征，实时呈现命中——诚实展示，不编造 0 命中。', '用 VirtualQueryEx + ReadProcessMemory 掃描自己行程的 COMMIT+PRIVATE 可讀寫區，搜尋下列明文特徵，實時呈現命中——誠實展示，不編造 0 命中。', 'Scans this process''s committed private readable regions with VirtualQueryEx + ReadProcessMemory for the plaintext patterns below, and reports hits honestly — no faked zero-hits.'),
+          t(
+            '用 VirtualQueryEx + ReadProcessMemory 扫描自己进程的 COMMIT+PRIVATE 可读写区，搜索下列明文特征，实时呈现命中——诚实展示，不编造 0 命中。',
+            '用 VirtualQueryEx + ReadProcessMemory 掃描自己行程的 COMMIT+PRIVATE 可讀寫區，搜尋下列明文特徵，實時呈現命中——誠實展示，不編造 0 命中。',
+            'Scans this process'
+                's committed private readable regions with VirtualQueryEx + ReadProcessMemory for the plaintext patterns below, and reports hits honestly — no faked zero-hits.',
+          ),
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
@@ -101,60 +113,86 @@ class _MemoryViewState extends State<MemoryView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(t('扫描特征', '掃描特徵', 'Scan patterns'),
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.bold)),
+                Text(
+                  t('扫描特征', '掃描特徵', 'Scan patterns'),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    _toggle(t('uuid 明文', 'uuid 明文', 'uuid plain'), _scanUuid,
-                        (v) => setState(() => _scanUuid = v)),
-                    _toggle(t('box 私钥', 'box 私鑰', 'box key'), _scanBoxSk,
-                        (v) => setState(() => _scanBoxSk = v)),
-                    _toggle('access_token', _scanToken,
-                        (v) => setState(() => _scanToken = v)),
-                    _toggle('routing.key', _scanRoutingKey,
-                        (v) => setState(() => _scanRoutingKey = v)),
+                    _toggle(
+                      t('uuid 明文', 'uuid 明文', 'uuid plain'),
+                      _scanUuid,
+                      (v) => setState(() => _scanUuid = v),
+                    ),
+                    _toggle(
+                      t('box 私钥', 'box 私鑰', 'box key'),
+                      _scanBoxSk,
+                      (v) => setState(() => _scanBoxSk = v),
+                    ),
+                    _toggle(
+                      'access_token',
+                      _scanToken,
+                      (v) => setState(() => _scanToken = v),
+                    ),
+                    _toggle(
+                      'routing.key',
+                      _scanRoutingKey,
+                      (v) => setState(() => _scanRoutingKey = v),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 if (_scanning) ...[
                   LinearProgressIndicator(value: _progress),
                   const SizedBox(height: 4),
-                  Text('${t('已扫描', '已掃描', 'scanned')} ${_scannedMb}MB',
-                      style: TextStyle(
-                          fontSize: 11, color: cs.onSurfaceVariant)),
+                  Text(
+                    '${t('已扫描', '已掃描', 'scanned')} ${_scannedMb}MB',
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
                 ],
                 const SizedBox(height: 6),
-                Row(children: [
-                  FilledButton.icon(
-                    onPressed:
-                        (!hasReport || _scanning) ? null : _scan,
-                    icon: _scanning
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child:
-                                CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.search, size: 18),
-                    label: Text(_scanning ? t('扫描中…', '掃描中…', 'Scanning…') : t('开始扫描本进程', '開始掃描本行程', 'Scan this process')),
-                  ),
-                  const SizedBox(width: 10),
-                  if (_scanning)
-                    FilledButton.tonal(
-                      onPressed: () => _session?.cancel(),
-                      child: Text(t('取消', '取消', 'Cancel')),
+                Row(
+                  children: [
+                    FilledButton.icon(
+                      onPressed: (!hasReport || _scanning) ? null : _scan,
+                      icon: _scanning
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(
+                        _scanning
+                            ? t('扫描中…', '掃描中…', 'Scanning…')
+                            : t('开始扫描本进程', '開始掃描本行程', 'Scan this process'),
+                      ),
                     ),
-                  const SizedBox(width: 10),
-                  if (!hasReport)
-                    Text(t('先执行一次全链路（需要现场明文样本）', '先執行一次全鏈路（需要現場明文樣本）', 'Run the full loop first (needs live plaintext samples)'),
+                    const SizedBox(width: 10),
+                    if (_scanning)
+                      FilledButton.tonal(
+                        onPressed: () => _session?.cancel(),
+                        child: Text(t('取消', '取消', 'Cancel')),
+                      ),
+                    const SizedBox(width: 10),
+                    if (!hasReport)
+                      Text(
+                        t(
+                          '先执行一次全链路（需要现场明文样本）',
+                          '先執行一次全鏈路（需要現場明文樣本）',
+                          'Run the full loop first (needs live plaintext samples)',
+                        ),
                         style: TextStyle(
-                            fontSize: 12, color: cs.onSurfaceVariant)),
-                ]),
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -171,28 +209,37 @@ class _MemoryViewState extends State<MemoryView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Icon(Icons.memory, size: 18, color: cs.primary),
-                    const SizedBox(width: 8),
-                    Text(t('扫描结果', '掃描結果', 'Scan results'),
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ]),
+                  Row(
+                    children: [
+                      Icon(Icons.memory, size: 18, color: cs.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        t('扫描结果', '掃描結果', 'Scan results'),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 10),
                   KvRow(
-                      k: t('扫描量', '掃描量', 'Scanned'),
-                      v:
-                          '${_result!.scannedBytes ~/ 1048576}MB · ${_result!.regions} 个区域（跳过 ${_result!.skippedRegions}）· ${_result!.elapsedMs}ms'),
+                    k: t('扫描量', '掃描量', 'Scanned'),
+                    v: '${_result!.scannedBytes ~/ 1048576}MB · ${_result!.regions} 个区域（跳过 ${_result!.skippedRegions}）· ${_result!.elapsedMs}ms',
+                  ),
                   KvRow(
-                      k: t('命中', '命中', 'Hits'),
-                      v: '${_result!.hits.length} 处'),
+                    k: t('命中', '命中', 'Hits'),
+                    v: '${_result!.hits.length} 处',
+                  ),
                   const SizedBox(height: 8),
                   if (_result!.hits.isEmpty)
-                    _box(context,
-                        ok: true,
-                        text: t('🛡 本轮预算内 0 命中：明文特征未出现（或已被 GC 回收）', '🛡 本輪預算內 0 命中：明文特徵未出現（或已被 GC 回收）', '🛡 0 hits within budget: plaintext patterns not found (or already GC-collected)'))
+                    _box(
+                      context,
+                      ok: true,
+                      text: t(
+                        '🛡 本轮预算内 0 命中：明文特征未出现（或已被 GC 回收）',
+                        '🛡 本輪預算內 0 命中：明文特徵未出現（或已被 GC 回收）',
+                        '🛡 0 hits within budget: plaintext patterns not found (or already GC-collected)',
+                      ),
+                    )
                   else
                     for (final h in _result!.hits.take(24))
                       Padding(
@@ -201,7 +248,9 @@ class _MemoryViewState extends State<MemoryView> {
                           '${h.label}  @ 0x${h.address.toRadixString(16).padLeft(12, '0')}  '
                           'ctx[${_hexHead(h.context)}]',
                           style: const TextStyle(
-                              fontFamily: 'Consolas', fontSize: 11),
+                            fontFamily: 'Consolas',
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                   const SizedBox(height: 10),
@@ -211,9 +260,10 @@ class _MemoryViewState extends State<MemoryView> {
                     '纯 Dart 层能做到的上限。物理级零残留（密钥全程 C 指针 + '
                     'SecureZeroMemory，扫描恒 0 命中）属于 crypto_core.dll 升级路线。',
                     style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.5,
-                        color: cs.onSurfaceVariant),
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -243,12 +293,15 @@ class _MemoryViewState extends State<MemoryView> {
             : cs.errorContainer,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Text(text,
-          style: TextStyle(
-              fontFamily: 'Consolas',
-              fontSize: 12,
-              height: 1.45,
-              color: ok ? cs.onPrimaryContainer : cs.onErrorContainer)),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontFamily: 'Consolas',
+          fontSize: 12,
+          height: 1.45,
+          color: ok ? cs.onPrimaryContainer : cs.onErrorContainer,
+        ),
+      ),
     );
   }
 

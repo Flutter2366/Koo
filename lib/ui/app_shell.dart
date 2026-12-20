@@ -113,7 +113,7 @@ class _AppShellState extends State<AppShell> {
             Text(
               t(
                 'Koo · 信封算法工作台',
-                'koo · 信封演算法工作臺',
+                'Koo · 信封演算法工作臺',
                 'Koo · Envelope Algorithm Workbench',
               ),
             ),

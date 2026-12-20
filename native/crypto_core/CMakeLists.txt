@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.14)
+project(crypto_core LANGUAGES C)
+add_library(crypto_core SHARED crypto_core.c monocypher.c)
+target_compile_options(crypto_core PRIVATE /utf-8 /O2)
+target_compile_definitions(crypto_core PRIVATE NOMINMAX)

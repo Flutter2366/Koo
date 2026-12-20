@@ -1,0 +1,10 @@
+^C:\USERS\ADMINISTRATOR\DESKTOP\KOO\KOO\NATIVE\CRYPTO_CORE\BUILD\CMAKEFILES\2EA3C4E41FA66A1F25761385794AF236\GENERATE.STAMP.RULE
+setlocal
+C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\site-packages\cmake\data\bin\cmake.exe -SC:/Users/Administrator/Desktop/koo/koo/native/crypto_core -BC:/Users/Administrator/Desktop/koo/koo/native/crypto_core/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/Administrator/Desktop/koo/koo/native/crypto_core/build/crypto_core.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

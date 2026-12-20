@@ -1,7 +1,6 @@
 # Koo · Envelope Algorithm Workbench (Flutter Windows PoC)
 
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[简体中文](README.md) · **English**
+[简体中文](README.md) · **English** · [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 > An open-source, interactive teaching workbench for modern client-side
 > security architecture (Windows desktop). It visually walks through the full
