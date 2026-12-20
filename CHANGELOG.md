@@ -1,0 +1,52 @@
+# Changelog
+
+本项目的所有显著变更都记录在此文件中。
+格式参考 Keep a Changelog；版本遵循语义化版本。
+
+## 1.0.0 (2026-12-20)
+
+首个公开版本：信封算法双 GUI 工作台（Flutter Windows）。
+
+### 算法层（纯 Dart，与参考实现逐字节互验）
+- DPoP (RFC 9449) 请求签名：ES256（P-256，raw r||s 64B），claims
+  `htm/htu/iat/jti/bht/ath`，紧凑 JSON + b64url
+- libsodium 兼容 SealedBox：X25519 + XSalsa20-Poly1305
+  （HSalsa20/secretbox 自实现，经 pynacl 固定向量逐字节验证）
+- Rayid 响应头编解码：AES-256-GCM（nonce12+ct36+tag16），
+  key = 载荷尾部 routing.key 原始 32B，AAD 标签绑定上下文
+- Vault（模拟 Keystore）：设备密钥文件信封保护语义（AAD=文件名，改名即失败）
+- 算法正确性黄金验收：真实抓包样本（box 私钥 → payload → routing.key →
+  GCM → 真 uuid + 26 处交叉验证 + 错批负向量）全部通过
+
+### 双 GUI（同一个 exe，运行时读命令行参数）
+- `koo.exe --server`：模拟服务端 GUI —— 服务状态卡、[启动客户端]
+  （自动携带 --connect 拉起客户端窗口）、[重置会话池]、客户端发来的
+  原始数据实时流（authorization/dpop JWT/body）、零信任验签判定链
+  （能收就收、该拒就拒）、⛔ 拦截卡片提示
+- `koo.exe`：客户端工作台六视图 —— ①流程链路（实测 µs + 按真实耗时
+  重放动画/单步点亮）②字节解剖（可点切片 + HEX/SHA-256 摘要）③服务端
+  视角（health 指标 + 判定链回传渲染）④红蓝对抗台（重放攻击/篡改 Rayid
+  tag/篡改 Body bht/仅盗用 Token 一键复现 + 手动解封试验台 + Vault 信封
+  演示）⑤内存演示（VirtualQueryEx + ReadProcessMemory 自检进程明文残留，
+  真实扫描诚实呈现命中）⑥运行日志
+- F5 = 一键全链路；全链路加密在后台 Isolate 执行（UI 零卡顿）
+
+### 工程与原则
+- **真正一键**：直接打开客户端即自动探活，发现服务端离线则自动拉起
+  本机服务端窗口（`koo.exe --server --port`）并等待就绪——单 exe 双开，
+  无需手动先起服务端
+- **身份可见**：窗口标题与左上角徽章区分「客户端 / 服务端」
+  （koo ▍客户端 · 信封算法工作台 / koo ▍服务端 · 模拟后端）
+- **应用图标**：信封 + 三色字节条（nonce/ct/tag）+ 锁，与字节解剖配色一致
+- 零落盘（Zero-Disk）：密钥/令牌/uuid 全程内存态，用后 `fillRange(0)` 覆写，
+  不接任何持久化；服务端/客户端两个进程同样全内存
+- 全脱敏：仓库零真实数据（协议常量全部合成、域名走 example.net 保留域、
+  身份值运行时随机），协议结构与参考实现 1:1；真实样本仅用于本地开发期
+  黄金验收（tool/golden_check.dart，仓库外读取）
+- 载荷结构镜像真实样本（mihomo_yaml 26 节点模板占位 uuid + node_access +
+  routing 尾部）
+- M3 Expressive 主题（DynamicSchemeVariant.expressive），纯跟随系统深浅色；
+  正文微软雅黑，Consolas 仅用于数据区
+- 测试：36 项（libsodium/pycryptodome 固定向量 + DPoP 结构 + 闭环 e2e +
+  三类攻击场景），`flutter test` 无外部依赖可复现
+- 依赖保持最新：pointycastle 4.0.0 · material_ui 1.5.0 · ffi

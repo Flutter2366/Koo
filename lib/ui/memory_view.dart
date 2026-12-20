@@ -1,0 +1,231 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/b64url.dart';
+
+import '../core/l10n.dart';
+import '../core/memory_scanner.dart';
+import 'anatomy_widgets.dart';
+import 'workbench_controller.dart';
+
+/// ⑥ 实时内存演示：扫描自己进程，搜索明文特征（uuid/私钥/token/routing.key）。
+class MemoryView extends StatefulWidget {
+  const MemoryView({super.key, required this.controller});
+  final WorkbenchController controller;
+
+  @override
+  State<MemoryView> createState() => _MemoryViewState();
+}
+
+class _MemoryViewState extends State<MemoryView> {
+  bool _scanUuid = true;
+  bool _scanBoxSk = true;
+  bool _scanToken = true;
+  bool _scanRoutingKey = false;
+  bool _scanning = false;
+  MemoryScanResult? _result;
+  String? _error;
+
+  Future<void> _scan() async {
+    final r = widget.controller.lastReport;
+    if (r == null) return;
+    final id = widget.controller.identity;
+    if (id == null) return;
+    final patterns = <String, List<int>>{
+      if (_scanUuid) 'uuid(36B ASCII)': utf8.encode(r.uuid),
+      if (_scanBoxSk) 'box 私钥(32B)': id.boxSk,
+      if (_scanToken)
+        'access_token(ASCII)': utf8.encode(r.token),
+      if (_scanRoutingKey)
+        'routing.key(32B 原始)': b64uDecode(r.routingKey),
+    };
+    setState(() {
+      _scanning = true;
+      _error = null;
+    });
+    try {
+      final result = await scanProcessMemory(patterns: patterns);
+      if (!mounted) return;
+      setState(() => _result = result);
+      widget.controller.log('lab',
+          '内存扫描 · ${result.scannedBytes ~/ 1048576}MB / ${result.regions} 区域 · ${result.elapsedMs}ms · 命中 ${result.hits.length} 处');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final c = widget.controller;
+    final hasReport = c.lastReport != null;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(t('进程内存残留自检仪（自证清白演示）', '行程記憶體殘留自檢儀（自證清白演示）', 'Process memory residue self-check (transparency demo)'),
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(
+          t('用 VirtualQueryEx + ReadProcessMemory 扫描自己进程的 COMMIT+PRIVATE 可读写区，搜索下列明文特征，实时呈现命中——诚实展示，不编造 0 命中。', '用 VirtualQueryEx + ReadProcessMemory 掃描自己行程的 COMMIT+PRIVATE 可讀寫區，搜尋下列明文特徵，實時呈現命中——誠實展示，不編造 0 命中。', 'Scans this process''s committed private readable regions with VirtualQueryEx + ReadProcessMemory for the plaintext patterns below, and reports hits honestly — no faked zero-hits.'),
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t('扫描特征', '掃描特徵', 'Scan patterns'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    _toggle(t('uuid 明文', 'uuid 明文', 'uuid plain'), _scanUuid,
+                        (v) => setState(() => _scanUuid = v)),
+                    _toggle(t('box 私钥', 'box 私鑰', 'box key'), _scanBoxSk,
+                        (v) => setState(() => _scanBoxSk = v)),
+                    _toggle('access_token', _scanToken,
+                        (v) => setState(() => _scanToken = v)),
+                    _toggle('routing.key', _scanRoutingKey,
+                        (v) => setState(() => _scanRoutingKey = v)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  FilledButton.icon(
+                    onPressed:
+                        (!hasReport || _scanning) ? null : _scan,
+                    icon: _scanning
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child:
+                                CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.search, size: 18),
+                    label: Text(_scanning ? t('扫描中…', '掃描中…', 'Scanning…') : t('开始扫描本进程', '開始掃描本行程', 'Scan this process')),
+                  ),
+                  const SizedBox(width: 10),
+                  if (!hasReport)
+                    Text(t('先执行一次全链路（需要现场明文样本）', '先執行一次全鏈路（需要現場明文樣本）', 'Run the full loop first (needs live plaintext samples)'),
+                        style: TextStyle(
+                            fontSize: 12, color: cs.onSurfaceVariant)),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          _box(context, ok: false, text: '扫描失败：$_error'),
+        ],
+        if (_result != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Icon(Icons.memory, size: 18, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Text(t('扫描结果', '掃描結果', 'Scan results'),
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 10),
+                  KvRow(
+                      k: t('扫描量', '掃描量', 'Scanned'),
+                      v:
+                          '${_result!.scannedBytes ~/ 1048576}MB · ${_result!.regions} 个区域（跳过 ${_result!.skippedRegions}）· ${_result!.elapsedMs}ms'),
+                  KvRow(
+                      k: t('命中', '命中', 'Hits'),
+                      v: '${_result!.hits.length} 处'),
+                  const SizedBox(height: 8),
+                  if (_result!.hits.isEmpty)
+                    _box(context,
+                        ok: true,
+                        text: t('🛡 本轮预算内 0 命中：明文特征未出现（或已被 GC 回收）', '🛡 本輪預算內 0 命中：明文特徵未出現（或已被 GC 回收）', '🛡 0 hits within budget: plaintext patterns not found (or already GC-collected)'))
+                  else
+                    for (final h in _result!.hits.take(24))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '${h.label}  @ 0x${h.address.toRadixString(16).padLeft(12, '0')}  '
+                          'ctx[${_hexHead(h.context)}]',
+                          style: const TextStyle(
+                              fontFamily: 'Consolas', fontSize: 11),
+                        ),
+                      ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '诚实边界：Dart 托管堆无法主动擦除旧副本（GC 随时复制对象），'
+                    '命中即为真实残留证据；「约定不落盘 + 用后 fillRange(0)」已是'
+                    '纯 Dart 层能做到的上限。物理级零残留（密钥全程 C 指针 + '
+                    'SecureZeroMemory，扫描恒 0 命中）属于 crypto_core.dll 升级路线。',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _toggle(String label, bool value, ValueChanged<bool> on) {
+    return FilterChip(
+      selected: value,
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      onSelected: on,
+    );
+  }
+
+  Widget _box(BuildContext context, {required bool ok, required String text}) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: ok
+            ? cs.primaryContainer.withValues(alpha: 0.55)
+            : cs.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(text,
+          style: TextStyle(
+              fontFamily: 'Consolas',
+              fontSize: 12,
+              height: 1.45,
+              color: ok ? cs.onPrimaryContainer : cs.onErrorContainer)),
+    );
+  }
+
+  String _hexHead(Uint8List bytes) {
+    final n = bytes.length < 20 ? bytes.length : 20;
+    return bytes
+        .sublist(0, n)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join(' ');
+  }
+}
