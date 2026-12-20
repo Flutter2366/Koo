@@ -1,3 +1,14 @@
+## 2.0.0 (2026-12-20)
+
+### 新增
+- crypto_core C 原生层 v0.1（编译进 Koo.exe）：koo_secure_alloc/free（释放前 SecureZeroMemory 物理覆写）、koo_random（CNG）、koo_sha256（CNG）、koo_wipe
+- 内存演示新增「C 核心原生擦除验证」：原生层分配 32B 密钥（CNG 随机）→ Dart 只读校验 → C 层物理擦除 → 回读验证归零；原生缓冲区不进 Dart 堆
+- Dart FFI 绑定层 lib/core/crypto_core_ffi.dart（进程内符号查找，无独立 DLL）
+- 品牌统一：Koo（大写 K）——窗口标题/文档/zip/用户代理；exe 改名 Koo.exe
+
+### 说明
+- v0.1 只交付安全内存与哈希/擦除原语；X25519/SealedBox/AES-GCM 原语迁入原生层为 v0.2（现有固定向量与黄金验收直接复用）
+
 ## 1.3.0 (2026-12-20)
 
 ### 新增

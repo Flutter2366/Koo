@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/b64url.dart';
 
 import '../core/l10n.dart';
+import '../core/crypto_core_ffi.dart';
 import '../core/memory_scanner.dart';
 import 'anatomy_widgets.dart';
 import 'workbench_controller.dart';
@@ -25,11 +27,53 @@ class _MemoryViewState extends State<MemoryView> {
   bool _scanToken = true;
   bool _scanRoutingKey = false;
   bool _scanning = false;
+  String? _nativeAddr;
+  String? _nativeAfterFill;
+  String? _nativeAfterWipe;
+  bool? _nativeVerified;
   double _progress = 0;
   int _scannedMb = 0;
   MemoryScanSession? _session;
   MemoryScanResult? _result;
   String? _error;
+
+  void _nativeWipeDemo() {
+    const len = 32;
+    final p = CryptoCore.secureAlloc(len);
+    if (p == nullptr) {
+      setState(() => _nativeVerified = false);
+      return;
+    }
+    final buf = p.cast<Uint8>().asTypedList(len);
+    CryptoCore.random(p.cast<Void>(), len);
+    setState(() {
+      _nativeAddr = '0x${p.address.toRadixString(16)}';
+      _nativeAfterFill = buf
+          .take(8)
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join(' ');
+    });
+    CryptoCore.wipe(p.cast<Uint8>(), len);
+    var allZero = true;
+    for (final b in buf) {
+      if (b != 0) allZero = false;
+    }
+    setState(() {
+      _nativeAfterWipe = allZero
+          ? t('32B 全部归零 ✓', '32B 全部歸零 ✓', '32B all zeroed ✓')
+          : t('仍有非零字节 ✗', '仍有非零位元組 ✗', 'non-zero bytes remain ✗');
+      _nativeVerified = allZero;
+    });
+    CryptoCore.secureFree(p, len);
+    widget.controller.log(
+      'lab',
+      t(
+        'C 核心原生擦除验证 · 全部归零 $_nativeVerified',
+        'C 核心原生擦除驗證 · 全部歸零 $_nativeVerified',
+        'native wipe demo · verified $_nativeVerified',
+      ),
+    );
+  }
 
   Future<void> _scan() async {
     final r = widget.controller.lastReport;
@@ -178,6 +222,13 @@ class _MemoryViewState extends State<MemoryView> {
                         onPressed: () => _session?.cancel(),
                         child: Text(t('取消', '取消', 'Cancel')),
                       ),
+                    FilledButton.icon(
+                      onPressed: _nativeWipeDemo,
+                      icon: const Icon(Icons.cleaning_services, size: 18),
+                      label: Text(
+                        t('C 核心擦除演示', 'C 核心擦除演示', 'C-core wipe demo'),
+                      ),
+                    ),
                     const SizedBox(width: 10),
                     if (!hasReport)
                       Text(
@@ -200,6 +251,44 @@ class _MemoryViewState extends State<MemoryView> {
         if (_error != null) ...[
           const SizedBox(height: 12),
           _box(context, ok: false, text: '扫描失败：$_error'),
+        ],
+        if (_nativeAddr != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.verified_user, size: 18, color: cs.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        t(
+                          'C 核心 · 原生擦除验证',
+                          'C 核心 · 原生擦除驗證',
+                          'C core · native wipe verification',
+                        ),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  KvRow(
+                    k: t('原生地址', '原生位址', 'native address'),
+                    v: _nativeAddr!,
+                  ),
+                  KvRow(
+                    k: t('填充后前 8B', '填充後前 8B', 'after fill (8B)'),
+                    v: _nativeAfterFill!,
+                  ),
+                  KvRow(k: t('擦除后', '擦除後', 'after wipe'), v: _nativeAfterWipe!),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
         ],
         if (_result != null) ...[
           const SizedBox(height: 12),
